@@ -42,6 +42,7 @@ shared:
         - a-stock-analyzer
         - us-ai-semi-earnings
         - ch-vault-chain-brief
+        - ch-market-master
         - ch-gpu-compute-monitor
         - ch-dc-credit-monitor
         - a-stock-pool-tracker
@@ -63,6 +64,7 @@ shared:
         - ch-dc-credit-monitor
         - ch-ai-eng-tracker
         - a-stock-pool-tracker
+        - ch-market-master
     # 生产输出门禁：声明编译结果的确定性执行器。
     - source: shared/output_gate
       dest: scripts/_shared/output_gate
@@ -153,6 +155,9 @@ exclude:
     us-ai-semi-earnings:
       - reports
       - .cache
+    # 市场主控研判：证据包、成稿与本地渲染，运行时重建，不进发布包
+    ch-market-master:
+      - reports
     # 采集与指标产物:原始响应、证据包与报告(同放 evidence/),运行时重建,不进发布包
     ch-gpu-compute-monitor:
       - raw

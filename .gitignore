@@ -61,8 +61,13 @@ ch-gpu-compute-monitor/evidence/
 ch-news-reporter/*watchboard.json
 ch-news-reporter/selected_targets.json
 
-# 金库产业链简报：私有 skill，不上传 git
+# 金库产业链简报：私有 skill，不上传 git（主控接管 07:00 晨报档后下线）
 ch-vault-chain-brief/
+
+# 市场主控研判：运行时证据包与成稿可由脚本重建；本机私有路径不进仓库；_shared 是同步时生成的捆绑副本
+ch-market-master/reports/
+ch-market-master/config/local.env
+ch-market-master/scripts/_shared/
 
 # package_expert.py 产物(WorkBuddy 专家 zip)
 dist/

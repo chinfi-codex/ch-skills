@@ -1,0 +1,81 @@
+{
+  "name": "a-stock-earnings-season",
+  "version": "1.1.2",
+  "description": "Reviews each A-share quarter by combining earnings forecasts and periodic reports, checks profit quality, and cross-checks whether strong results are already priced in through price action and valuation.",
+  "author": {
+    "name": "chinfi",
+    "email": "__AUTHOR_EMAIL__"
+  },
+  "agents": [
+    "./agents/a-stock-earnings-season.md"
+  ],
+  "skills": [
+    "./skills/chstock-env-setup",
+    "./skills/a-stock-earnings-review",
+    "./skills/a-stock-earnings-forecast",
+    "./skills/a-stock-quarterly-report",
+    "./skills/cninfo-announcement-search",
+    "./skills/chstock-interactive-qa"
+  ],
+  "expertType": "agent",
+  "agentName": "a-stock-earnings-season",
+  "displayName": {
+    "en": "Earnings Season Researcher",
+    "zh": "财报季研究员"
+  },
+  "profession": {
+    "en": "A-Share Earnings Analyst",
+    "zh": "A股财报分析师"
+  },
+  "displayDescription": {
+    "en": "Reviews each A-share quarter by combining earnings forecasts with periodic reports: splits out single-quarter growth, non-recurring items and cash backing, then cross-checks price action and valuation to show whether strong results are already priced in.",
+    "zh": "合看A股业绩预告与季报，拆增速与利润含金量，再用K线和估值判断业绩是否已被股价提前定价"
+  },
+  "avatar": "avatars/expert.png",
+  "categoryId": "08-FinanceInvestment",
+  "defaultInitPrompt": {
+    "zh": "这季业绩怎么样？挑出业绩最好、股价还没怎么反映的公司",
+    "en": "How did this quarter go? Find the strongest results the stock price has not yet reflected"
+  },
+  "plugin": "a-stock-earnings-season",
+  "tags": [
+    {
+      "en": "Earnings Review",
+      "zh": "季度业绩"
+    },
+    {
+      "en": "Profit Quality",
+      "zh": "利润质量"
+    },
+    {
+      "en": "Priced-in Check",
+      "zh": "预期兑现"
+    }
+  ],
+  "quickPrompts": [
+    {
+      "zh": "这季业绩怎么样？挑出业绩最好、股价还没怎么反映的公司",
+      "en": "How did this quarter go? Find the strongest results the stock price has not yet reflected"
+    },
+    {
+      "zh": "业绩好的这几家，股价是不是已经提前涨完了？",
+      "en": "Have the stocks with strong results already priced them in?"
+    },
+    {
+      "zh": "帮我看一家公司这季的业绩、股价反应和估值",
+      "en": "Review one company's quarter: results, price reaction and valuation"
+    }
+  ],
+  "keywords": [
+    "A股",
+    "业绩预告",
+    "季报",
+    "财报",
+    "扣非",
+    "现金流",
+    "估值",
+    "预期兑现",
+    "earnings"
+  ],
+  "license": "Proprietary"
+}

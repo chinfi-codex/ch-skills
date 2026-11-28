@@ -20,6 +20,25 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `ch-news-reporter/` —— 多源新闻采集与日报生成
 - `iran-war-tracker - V2/` —— 地缘冲突日报(同步时由 `skill-sync.yaml` 重命名为 `iran-war-tracker-v2`)
 - `ch-pd-flow/` —— 产品设计/工作流相关(占位中)
+- `ch-stock-skills/a-stock-earnings-review/` —— 季度业绩统一研判:业绩预告(推断模式)与正式报告(深挖模式)共用一套方法论,再做 K 线资金面交叉验证与定价;`a-stock-earnings-forecast` / `a-stock-quarterly-report` 是它的取数引擎
+- `ch-stock-skills/chstock-env-setup/` —— A 股技能的环境自检与首次配置(依赖、Tushare 逐接口权限、数据库、网络;写 `~/.ch-skills/config.env`)
+
+### WorkBuddy 专家包(`experts/`)
+
+`experts/<name>/` 是付费专家的源:`.codebuddy-plugin/plugin.json`(市场展示与运行配置)、`agents/<name>.md`(人设 + 串联技能的工作流)、`avatars/`、`README.md`,以及 `expert.yaml`(列出要打包的 skill 源路径与 WorkBuddy 技能元数据)。目录里没有 SKILL.md,不会被同步扫描。专家包里的 skill 不另存副本,打包时从各自的 canonical source 复制,所以改 skill 照常改源目录。
+
+```bash
+python3 scripts/package_expert.py experts/a-stock-earnings-season --check-only   # 只校验 plugin.json 规则
+python3 scripts/package_expert.py experts/a-stock-earnings-season                # 生成 dist/workbuddy/<name>-<version>.zip
+```
+
+打包脚本按 `skill-sync.yaml` 注入 shared bundles、按发布边界剔除测试/评估/报告产物、补 WorkBuddy 技能 frontmatter(`description_zh/description_en/author/version`)。作者邮箱不入库:plugin.json 留 `__AUTHOR_EMAIL__`,打包时取 `--author-email`、`WORKBUDDY_AUTHOR_EMAIL` 或 `git config user.email`。
+
+**包外内容不进专家包**:只对本仓库成立的 Markdown(维护者环境、指向包里没有的 skill)用 `<!-- repo-only -->…<!-- /repo-only -->` 包起来,打包时剥掉;两边都成立的内容写成中性表述。`expert.yaml` 的 `bundle_files` 把共享 bundle 收窄到脚本实际 import 的文件。打包最后有引用审计:包内文本(含 Python 里给用户看的字符串)只要还出现包外 skill 名或 `~/.zshrc`、`shared/data`、`crawler/` 这类仓库路径,构建直接失败。同一步还会检查文件引用:包内 Markdown 用反引号或链接写出的文件名必须能在包里找到——技能内文件写相对路径或裸文件名即可,跨技能引用和 Agent 人设里的文件一律写包内路径 `skills/<技能>/...`,运行时才生成的产物写成 `reports/xxx_<P>.json` 这类占位形式(平台审核会拒绝引用了缺失文件的包)。
+
+**专用解释器**:Agent 宿主自带的 `python3` 常缺依赖。`chstock-env-setup` 的 `setup --install-deps` 在 `~/.ch-skills/venv` 建虚拟环境、从清华源装依赖并记为 `CH_SKILLS_PYTHON`,专家的人设要求所有脚本都用它运行。
+
+专家包面向非开发者,改动其中 skill 时要守住两条可用性约定:**环境不全时降级而不是崩溃**(如业绩预告在无 Tushare token 时只出巨潮事实),**脚本输出写到当前工作目录**(专家在 `~/earnings-season/` 下运行,不写进安装目录)。
 
 ### Skill 设计的核心准则(决定怎么改 SKILL.md)
 
@@ -92,6 +111,7 @@ skill-vetter <skill路径>   # 发布前必跑
 | `DEEPSEEK_API_KEY` | `shared/web_search/deepseek_search.py`（中文/时效搜索） |
 | `TENCENTCLOUD_SECRET_ID` / `TENCENTCLOUD_SECRET_KEY` | `shared/web_search/yuanbao_search.py`（腾讯元宝搜索，需在腾讯云控制台开通） |
 | `CLAWHUB_TOKEN` | `clawhub publish` |
+| `CH_SKILLS_CONFIG` | 可选,覆盖每用户配置文件路径(默认 `~/.ch-skills/config.env`);文件里的 `TUSHARE_TOKEN` 与 `ALPHA_*` 只在对应环境变量为空时生效 |
 
 脚本必须从环境变量读取敏感信息,**禁止硬编码**;`.env` 已在 `.gitignore`。
 

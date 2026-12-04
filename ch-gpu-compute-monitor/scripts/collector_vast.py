@@ -10,10 +10,10 @@
 3. is_bid=true 的是可抢占档（竞价），和按需档是两个市场。混进同一组分位数，
    分布会凭空多出一条低价尾巴，看着像"报价整体下移"。分成两个 market_segment。
 
-另外：offer 数是查询口径的函数，不是市场普查。不带 gpu_name 过滤时实测只回
-64 条，带过滤反而回 47 条（仅三个 SKU）。所以 offer_count 的绝对值没有跨口径
-意义，只有同一 query_fingerprint 下的时间序列才可比；份额（offer_share）比
-绝对数更能剔掉平台自身规模的影响。
+另外：匿名 bundles 单次最多回 64 条，把所有 SKU 放在一次查询里会互相挤占样本。
+采集器按 SKU 分开发问，再以成功查询集合生成 query_fingerprint；某个 SKU 缺采时
+口径会变化，下游不会把供给份额的缺口误读成真实市场变化。触及 64 条的 SKU 仍只是
+样本下界，不把返回条数当成市场普查。
 """
 
 from __future__ import annotations
@@ -78,6 +78,15 @@ def _keep(offer: Dict[str, Any], filters: Dict[str, Any]) -> bool:
     return True
 
 
+def _gpu_ram_gb(offer: Dict[str, Any]) -> Optional[float]:
+    """Vast 的 gpu_ram 单位是 MiB；同名 A100 要靠它拆 40/80GB。"""
+    try:
+        value = float(offer.get("gpu_ram")) / 1024.0
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
 def collect(cfg: Dict[str, Any], catalog, obs_date: str,
             defaults: Optional[Dict] = None) -> CollectResult:
     defaults = defaults or {}
@@ -93,30 +102,68 @@ def collect(cfg: Dict[str, Any], catalog, obs_date: str,
                headers=_headers(cfg))
 
     wanted = catalog.source_aliases(SOURCE)
-    query = {"rentable": {"eq": bool(qcfg.get("rentable", True))},
-             "gpu_name": {"in": wanted},
-             "limit": int(qcfg.get("limit", 1000))}
-    fp = query_fingerprint({"source": SOURCE, "query": query, "filters": filters,
-                            "price_scope": scope})
-
+    query_mode = cfg.get("query_mode", "per_gpu")
+    if query_mode != "per_gpu":
+        raise CollectorError(f"不支持的 Vast query_mode: {query_mode}")
     url = f"{base}/bundles/"
-    payload = request_json(url, params={"q": json.dumps(query)}, **req)
-    offers = (payload or {}).get("offers")
-    if not isinstance(offers, list):
-        raise CollectorError(f"bundles 返回结构异常（无 offers 数组）: {str(payload)[:200]}")
 
+    # 匿名 bundles 单次最多回 64 条。把所有 SKU 塞进一次查询会让热门型号挤占
+    # 名额；逐 SKU 查询后，B200/H100 等型号的分位数才有足够样本。
+    raw_queries: List[Dict[str, Any]] = []
+    failed_queries: List[Dict[str, str]] = []
+    successful_queries: List[Dict[str, Any]] = []
+    offers: List[Dict[str, Any]] = []
+    seen = set()
+    for raw_name in wanted:
+        query = {"rentable": {"eq": bool(qcfg.get("rentable", True))},
+                 "gpu_name": {"in": [raw_name]},
+                 "limit": int(qcfg.get("limit", 1000))}
+        try:
+            payload = request_json(url, params={"q": json.dumps(query)}, **req)
+            returned = (payload or {}).get("offers")
+            if not isinstance(returned, list):
+                raise CollectorError("返回里没有 offers 数组")
+        except CollectorError as exc:
+            failed_queries.append({"gpu_name": raw_name, "error": str(exc)[:300]})
+            continue
+        successful_queries.append(query)
+        raw_queries.append({"gpu_name": raw_name, "query": query,
+                            "offer_count": len(returned), "offers": returned})
+        for offer in returned:
+            identity = (f"id::{offer.get('id')}" if offer.get("id") is not None
+                        else f"raw::{json.dumps(offer, sort_keys=True, default=str)}")
+            if identity not in seen:
+                seen.add(identity)
+                offers.append(offer)
+
+    if not successful_queries:
+        detail = "; ".join(f"{x['gpu_name']}: {x['error']}" for x in failed_queries[:3])
+        raise CollectorError(f"Vast 逐 SKU 查询全部失败：{detail}")
+
+    fp = query_fingerprint({"source": SOURCE, "query_mode": query_mode,
+                            "queries": successful_queries, "filters": filters,
+                            "price_scope": scope})
     result = CollectResult(source=SOURCE)
-    result.raw_path = save_raw(SOURCE, obs_date, {"query": query, "offer_count": len(offers),
-                                                  "offers": offers})
+    result.raw_path = save_raw(SOURCE, obs_date, {
+        "query_mode": query_mode, "queries": raw_queries,
+        "failed_queries": failed_queries, "offer_count": len(offers), "offers": offers})
+    for failure in failed_queries:
+        result.notes.append(
+            f"{failure['gpu_name']} 查询失败，当天该 SKU 无 Vast 样本：{failure['error']}")
+    capped = [q["gpu_name"] for q in raw_queries if q["offer_count"] >= 64]
+    if capped:
+        result.notes.append(
+            f"以下 SKU 触及单次 64 条返回上限，offer 数只是下界：{', '.join(capped)}")
     if not offers:
-        # 空结果是真实可能的（三个 SKU 都无货），但要显式标出来而不是当成 0 价
-        result.notes.append("查询返回 0 条 offer；当天 Vast 侧记为无样本，不是价格为 0")
+        # 空结果是真实可能的（所有 SKU 都无货），但要显式标出来而不是当成 0 价。
+        result.notes.append("逐 SKU 查询返回 0 条 offer；当天 Vast 侧记为无样本，不是价格为 0")
 
     # 分桶：(canonical model, segment)
     buckets: Dict[str, List[Dict[str, Any]]] = {}
     dropped_quality = 0
     for offer in offers:
-        model = catalog.resolve(SOURCE, offer.get("gpu_name"))
+        model = catalog.resolve(SOURCE, offer.get("gpu_name"),
+                                gpu_ram_gb=_gpu_ram_gb(offer))
         if model is None:
             result.unmapped.append(str(offer.get("gpu_name")))
             continue
@@ -148,7 +195,7 @@ def collect(cfg: Dict[str, Any], catalog, obs_date: str,
         common = dict(obs_date=obs_date, source=SOURCE, gpu_model=model,
                       market_segment=segment, sample_count=n, price_scope=scope,
                       unit_basis="gpu_hour_from_offer", query_fingerprint_=fp,
-                      raw_ref=f"{url}?q={json.dumps(query)}")
+                      raw_ref=f"{url}#gpu={model}")
         result.prices.append(price_row(price_type="offer_min", price=min(values), **common))
         # 样本太薄时分位数没有统计意义，宁可不出数也不要给一个假的中枢。
         if n >= min_n:

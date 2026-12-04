@@ -11,7 +11,7 @@
 | ①' 成交价实时值 | `transaction_live` | 同一指数的小时级实时值 | Ornn | 只用来显示"当前价"，不进日线 |
 | ② 即时报价 | `offer_min` | 单条可租实例的挂牌价 | Vast、Runpod | 最低可得价在哪 |
 | ③ 市场聚合报价 | `offer_p25/median/p75` | 对大量 offer 求分位数 | Vast | 报价分布整体在不在下移 |
-| ④ 标准报价 | `on_demand` / `spot` / `preemptible` / `committed_3m` | 云厂商公开挂牌价 | Runpod、CoreWeave、Nebius | 运营商自己怎么定价、有没有促销压力 |
+| ④ 标准报价 | `on_demand` / `spot` / `preemptible` / `committed_3m` | 云厂商公开挂牌价 | Runpod、DataCrunch、CoreWeave、Nebius | 运营商自己怎么定价、有没有促销压力 |
 
 **②和③不是两个独立信号，是同一批数据的两个视图。** ③ 是 ② 的聚合。
 评分时把两者都算进"价格维度"等于把 Vast 的同一批 offer 数了两遍，
@@ -32,7 +32,7 @@
 
 1. **同 price_type 才能比。** `committed_3m` 比 `on_demand` 便宜 20% 是合同结构，不是降价。Runpod 实测 H100 SXM：`securePrice` 3.29、`communityPrice` 2.69、`threeMonthPrice` 3.29。
 2. **同 market_segment 才能比。** Runpod 的 secure（自营机房）和 community（P2P）是两个市场；Vast 的 `is_bid=true` 是可抢占档。混在一起，分布会凭空多出一条低价尾巴。
-3. **同 query_fingerprint 才能比。** offer 数与分位数都是查询口径的函数。实测：不带 gpu_name 过滤时 Vast 回 64 条，带过滤回 47 条（只三个 SKU）。口径变了，序列就断了。
+3. **同 query_fingerprint 才能比。** offer 数与分位数都是查询口径的函数。Vast 匿名接口单次最多回 64 条，多 SKU 混合查询会互相挤占样本；2026-10-29 起改成逐 SKU 查询，新旧指纹之间不能直接算供给或分位数变化。
 4. **同源集合才能比。** 跨平台中位数在源上下线的那天会跳。实测新接入 Runpod+Vast 的当天，H100 跨平台中枢凭空"跌" 25%——那是口径变动。`metrics.py` 用 `basis_match` 拦这个，并把锚点挪到最近 14 天出现最多的那个口径下。
 5. **同结算频率才能比。** Ornn 的 `daily-index` 是 T-1 结算，`current` 是小时级实时。混进一条序列，最后一个点会莫名其妙地抖。
 6. **单卡口径才能比。** Vast 的 `dph_total` 是整条 offer 的价（`num_gpus` 张卡），人工核对的整机挂牌价同理。都必须除以 GPU 数，并把 `node_gpu_count` 一起存，让换算可审计。
@@ -58,12 +58,12 @@ CoreWeave 的 H100 按需价是 6.16 USD/GPU·hour，Ornn 的成交指数是 3.0
 几条序列不同龄，而且短期内不会同龄：
 
 - **Ornn 有 `index-history` 接口**，无 key 时给滚动 3 个月日度结算。上线当天就是完整的 90 天曲线，`backfill.py` 一次跑满。
-- **Vast 与 Runpod 没有任何公开历史接口**，只回当下快照。它们的序列从首次采集当天开始往后长，**补不回去**。
+- **Vast 与 Runpod 没有公开历史接口**，只回当下快照。DataCrunch 的官方历史接口已返回 410，但可用 Wayback 保存的同一公开接口原始响应补稀疏存档点。它们的序列从各自首个真实观测开始，**缺口不插值**。DataCrunch 的 instance-types 还只是商品目录，不能当作可用供给。
 - **CoreWeave / Nebius 是人工核对**，历史等于你核对过几次。
 
 后果有三个，写报告时都要照顾到：
 
-1. 「7D / 30D 变化率」在上线初期只有 Ornn 一路能算。跨平台中枢的同期比较要等 Vast/Runpod 攒够天数。
+1. 「7D / 30D 变化率」在上线初期只有 Ornn 一路能算。跨平台中枢的同期比较要等 Vast/Runpod/DataCrunch 攒够天数。
 2. 评分的供给维度必然先缺席，`score.usable=false` 是冷启动的正常状态，不是故障。
 3. 别拿 Ornn 的 90 天斜率去描述"整个市场过去 90 天"——那三个月里只有成交价指数在场。
 

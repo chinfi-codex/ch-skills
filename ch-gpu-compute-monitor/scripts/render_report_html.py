@@ -302,23 +302,25 @@ def over_length_notes(notes: Dict[str, Any]) -> Dict[str, int]:
 
 def line_chart(series: List[Dict[str, Any]], *, unit_prefix: str,
                colors: Dict[str, str], digits: int = 2,
-               scope: str = "窗口内", aria: str = "90 天趋势") -> str:
-    """多序列折线。少于 2 个点的序列不画线，也不补值。
+               scope: str = "窗口内", aria: str = "90 天趋势",
+               time_scale: bool = False, show_points: bool = False,
+               allow_single: bool = False, compact: bool = False,
+               wide_labels: bool = False) -> str:
+    """多序列折线。默认少于 2 点不画线；扩展图可显示真实单点。
 
-    `scope` 只影响文案：补不回去的序列画的是全部历史，说成"窗口内不足 2 个点"
-    会让人以为把窗口调宽就有数了。
+    time_scale=True 时按真实日期间距定位，稀疏存档不会被画成等距日频数据。
     """
-    live = [s for s in series if len(s.get("points") or []) >= 2]
-    missing = [s for s in series if len(s.get("points") or []) < 2]
+    live = [s for s in series if len(s.get("points") or []) >= 2
+            or (allow_single and len(s.get("points") or []) == 1)]
+    missing = [s for s in series if s not in live]
     if not live:
         names = "、".join(s["label"] for s in missing) or "全部序列"
         return (f'<div class="empty">暂无数据：{esc(names)}{esc(scope)}不足 2 个观测点。'
                 f'<br>不画线，也不用前值补齐。</div>')
 
-    # 面板现在独占一整行，viewBox 必须跟着加宽。SVG 是等比缩放的：
-    # 拿 760 宽的画布铺到 1400px 上，10.5px 的字会被放成约 19px。
-    W, H = 1440, 320
-    L, R, T, B = 56, 60, 16, 30
+    # 主图用宽画布；双列小图用紧凑画布，避免字体被缩到无法阅读。
+    W, H = (760, 300) if compact else (1440, 320)
+    L, R, T, B = 56, (150 if compact else (190 if wide_labels else 60)), 16, 30
     days = sorted({p["date"] for s in live for p in s["points"]})
     values = [p["value"] for s in live for p in s["points"]]
     lo, hi = min(values), max(values)
@@ -332,9 +334,20 @@ def line_chart(series: List[Dict[str, Any]], *, unit_prefix: str,
     if min(values) >= 0:
         lo = max(lo, 0.0)
 
-    def x_of(day: str) -> float:
-        i = days.index(day)
-        return L + (0 if len(days) < 2 else i / (len(days) - 1) * (W - L - R))
+    if time_scale:
+        first_day = date.fromisoformat(days[0])
+        last_day = date.fromisoformat(days[-1])
+        total_days = (last_day - first_day).days
+
+        def x_of(day: str) -> float:
+            if not total_days:
+                return L + (W - L - R) / 2
+            elapsed = (date.fromisoformat(day) - first_day).days
+            return L + elapsed / total_days * (W - L - R)
+    else:
+        def x_of(day: str) -> float:
+            i = days.index(day)
+            return L + (0 if len(days) < 2 else i / (len(days) - 1) * (W - L - R))
 
     def y_of(value: float) -> float:
         return T + (1 - (value - lo) / (hi - lo)) * (H - T - B)
@@ -355,19 +368,53 @@ def line_chart(series: List[Dict[str, Any]], *, unit_prefix: str,
                   else "end" if idx == len(days) - 1 else "middle")
         parts.append(f'<text x="{x_of(day):.1f}" y="{H - 9}" '
                      f'text-anchor="{anchor}">{esc(day[5:])}</text>')
+    label_candidates = []
     for s in live:
         color = colors.get(s["name"], "var(--clay)")
-        path = " ".join(
-            ("M" if i == 0 else "L") + f"{x_of(p['date']):.1f} {y_of(p['value']):.1f}"
-            for i, p in enumerate(s["points"]))
+        if len(s["points"]) >= 2:
+            path = " ".join(
+                ("M" if i == 0 else "L") + f"{x_of(p['date']):.1f} {y_of(p['value']):.1f}"
+                for i, p in enumerate(s["points"]))
+            dash = ' stroke-dasharray="6 4"' if s.get("sparse") else ""
+            parts.append(f'<path d="{path}" fill="none" stroke="{color}" '
+                         f'stroke-width="2" stroke-linejoin="round"{dash}/>')
+        markers = s["points"] if show_points or s.get("show_points") else [s["points"][-1]]
+        for point in markers:
+            archived = point.get("quality_flag") == "archived"
+            fill = "var(--surface)" if archived else color
+            parts.append(f'<circle cx="{x_of(point["date"]):.1f}" '
+                         f'cy="{y_of(point["value"]):.1f}" r="3" fill="{fill}" '
+                         f'stroke="{color}" stroke-width="1.5"/>')
         last = s["points"][-1]
-        parts.append(f'<path d="{path}" fill="none" stroke="{color}" '
-                     f'stroke-width="2" stroke-linejoin="round"/>')
-        parts.append(f'<circle cx="{x_of(last["date"]):.1f}" '
-                     f'cy="{y_of(last["value"]):.1f}" r="3" fill="{color}"/>')
-        parts.append(f'<text x="{W - R + 6}" y="{y_of(last["value"]) + 3.5:.1f}" '
-                     f'fill="{color}" style="font-weight:600">'
-                     f'{esc(SHORT.get(s["name"], s["name"]))}</text>')
+        if not s.get("hide_label"):
+            label_candidates.append({
+                "x": x_of(last["date"]), "y": y_of(last["value"]),
+                "label": SHORT.get(s["name"], s["label"]), "color": color,
+            })
+
+    # 多型号末端标签按最小间距排开；偏离原值时加同色引导线，标签仍属于曲线。
+    label_candidates.sort(key=lambda item: item["y"])
+    label_ys = []
+    for candidate in label_candidates:
+        label_ys.append(max(candidate["y"], label_ys[-1] + 14 if label_ys else candidate["y"]))
+    if label_ys and label_ys[-1] > H - B:
+        overflow = label_ys[-1] - (H - B)
+        label_ys = [y - overflow for y in label_ys]
+        for i in range(len(label_ys) - 2, -1, -1):
+            label_ys[i] = min(label_ys[i], label_ys[i + 1] - 14)
+    if label_ys and label_ys[0] < T:
+        label_ys[0] = T
+        for i in range(1, len(label_ys)):
+            label_ys[i] = max(label_ys[i], label_ys[i - 1] + 14)
+    label_x = W - R + 6
+    for candidate, label_y in zip(label_candidates, label_ys):
+        if abs(label_y - candidate["y"]) > 2:
+            parts.append(f'<path d="M{candidate["x"]:.1f},{candidate["y"]:.1f} '
+                         f'L{label_x - 5:.1f},{label_y:.1f}" fill="none" '
+                         f'stroke="{candidate["color"]}" stroke-width="1" stroke-opacity=".45"/>')
+        parts.append(f'<text x="{label_x}" y="{label_y + 3.5:.1f}" '
+                     f'fill="{candidate["color"]}" style="font-weight:600">'
+                     f'{esc(candidate["label"])}</text>')
 
     chart = (f'<div class="scroll"><svg class="chart" viewBox="0 0 {W} {H}" '
              f'role="img" aria-label="{esc(aria)}">{"".join(parts)}</svg></div>')
@@ -463,22 +510,37 @@ def signed_pct(value: float) -> str:
 
 
 def render_price_panel(ev: Dict[str, Any], notes: Dict[str, Any]) -> str:
-    colors = {"B200": "var(--gpu-b200)", "H200 SXM": "var(--gpu-h200)",
-              "H100 SXM": "var(--gpu-h100)"}
+    colors = {
+        "B200": "var(--gpu-b200)", "H200 SXM": "var(--gpu-h200)",
+        "H100 SXM": "var(--gpu-h100)", "B300": "var(--violet)",
+        "GB300": "var(--orange)", "A100 SXM4": "var(--pos)",
+        "A100 SXM4 40GB": "var(--warn)", "L40S": "var(--cyan)",
+        "RTX PRO 6000": "var(--blue)", "RTX 6000 Ada": "#9a6b57",
+        "RTX A6000": "#7a6f9a", "RTX 5090": "#b4522f",
+        "RTX PRO 6000 WS": "#6e86a8",
+    }
     series = []
-    for model in ORDER:
-        block = (ev.get("models") or {}).get(model) or {}
-        node = ((block.get("by_source") or {}).get("ornn") or {}).get(
-            "transaction_index") or {}
+    blocks = [(model, (ev.get("models") or {}).get(model) or {}) for model in ORDER]
+    blocks += list((ev.get("reference_models") or {}).items())
+    for model, block in blocks:
+        points = block.get("display_trend") or []
+        if len(points) < 2:
+            continue
         series.append({"name": model, "label": block.get("label", model),
-                       "points": node.get("series") or []})
-    body = line_chart(series, unit_prefix="$", colors=colors)
+                       "points": points})
+        colors.setdefault(model, "var(--violet)")
 
-    refs = ev.get("reference_models") or {}
+    body = line_chart(series, unit_prefix="$", colors=colors, time_scale=True,
+                      wide_labels=True, aria="GPU 多源汇总价格趋势")
+    body += ('<div class="footnote">同型号 Ornn 与 DataCrunch 一源一票，同日取中位数；'
+             '单源日使用现有源，不用其他日期补齐。Vast 与 Runpod 只在下方记录，不进入此图。</div>')
+
+    refs = {m: b for m, b in (ev.get("reference_models") or {}).items()
+            if b.get("window_change_pct") is not None}
     if refs:
         bits = "　·　".join(
             f"{esc(m)} {pct(b.get('window_change_pct'))}" for m, b in refs.items())
-        body += f'<div class="footnote">参照系 90D　{bits}</div>' 
+        body += f'<div class="footnote">参照系 90D　{bits}</div>'
 
     anchor = ""
     first = (ev.get("models") or {}).get(ORDER[0]) or {}
@@ -544,6 +606,70 @@ def render_supply_panel(ev: Dict[str, Any], notes: Dict[str, Any]) -> str:
 </section>"""
 
 
+def render_reference_matrix(ev: Dict[str, Any]) -> str:
+    """扩展 SKU 的最新分口径报价；只摆证据，不替观察层算中枢。"""
+    refs = ev.get("reference_models") or {}
+    order = ["B300", "GB300", "RTX PRO 6000 WS", "MI300X OAM", "RTX 4090", "L40S"]
+
+    def quote(quotes, source, price_type, segment):
+        return next((q for q in quotes if q["source"] == source
+                     and q["price_type"] == price_type
+                     and q["market_segment"] == segment), None)
+
+    rows = []
+    for model in order:
+        block = refs.get(model) or {}
+        quotes = block.get("quotes") or []
+        if not quotes:
+            continue
+        rp = quote(quotes, "runpod", "on_demand", "community")
+        vast = (quote(quotes, "vast", "offer_min", "on_demand")
+                or quote(quotes, "vast", "offer_median", "on_demand"))
+        dc = quote(quotes, "datacrunch", "on_demand", "1gpu")
+        dc_spot = quote(quotes, "datacrunch", "spot", "1gpu")
+
+        market = []
+        if rp:
+            market.append(f"Runpod 社区 {money(rp['value'])}")
+        if vast:
+            label = "最低" if vast["price_type"] == "offer_min" else "中位"
+            market.append(f"Vast {label} {money(vast['value'])}")
+        standard = []
+        if dc:
+            standard.append(f"OD {money(dc['value'])}")
+        if dc_spot:
+            standard.append(f"Spot {money(dc_spot['value'])}")
+
+        evidence = []
+        for supply in block.get("supply") or []:
+            if supply["source"] == "vast" and supply["market_segment"] == "on_demand":
+                evidence.append(f"Vast {supply.get('offer_count')} offers / "
+                                f"{supply.get('available_gpu_count')} GPU")
+            elif supply["source"] == "runpod":
+                status = ("无现货" if supply.get("quality_flag") == "no_stock"
+                          else supply.get("stock_status") or "库存未知")
+                evidence.append(f"Runpod {status}")
+        if block.get("window_change_pct") is not None:
+            evidence.append(f"Ornn 90D {pct(block['window_change_pct'])}")
+        rows.append(
+            f'<tr><td>{esc(model)}</td>'
+            f'<td>{esc(" · ".join(market) if market else "暂无")}</td>'
+            f'<td>{esc(" · ".join(standard) if standard else "暂无")}</td>'
+            f'<td>{esc(" · ".join(evidence) if evidence else "暂无供给")}</td></tr>')
+
+    if not rows:
+        return ""
+    return f"""<div class="sec-head" style="margin-top:18px">
+    <div><strong>扩展 GPU 观察</strong></div>
+    <div class="sec-hint">最新快照 · 各口径独立展示</div>
+  </div>
+  <div class="scroll"><table>
+    <thead><tr><th>GPU</th><th>市场报价</th><th>DataCrunch 标准价</th><th>样本 / 库存</th></tr></thead>
+    <tbody>{''.join(rows)}</tbody>
+  </table></div>
+  <div class="footnote">Vast 最低值不等于中位数；DataCrunch 是实例挂牌目录，不代表可用库存。</div>"""
+
+
 def render_standard_matrix(ev: Dict[str, Any], notes: Dict[str, Any]) -> str:
     """Provider × (GPU × OD/Spot) 矩阵。缺失明确显示，不留空白。"""
     providers: Dict[str, Dict[str, Dict[str, Any]]] = {}
@@ -602,6 +728,7 @@ def render_standard_matrix(ev: Dict[str, Any], notes: Dict[str, Any]) -> str:
     <thead><tr><th>Provider</th>{head}</tr></thead>
     <tbody>{body}</tbody>
   </table></div>
+  {render_reference_matrix(ev)}
   {panel_note(notes, "matrix")}
 </section>"""
 

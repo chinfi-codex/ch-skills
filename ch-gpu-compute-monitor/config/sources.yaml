@@ -47,6 +47,8 @@ sources:
       limit: 1000
       # 只要按需（非竞价）offer；is_bid=true 是可抢占档，单独一条 segment 采。
       include_interruptible: true
+    # 匿名接口单次最多回 64 条；逐 SKU 查询避免热门型号挤掉其他型号的样本。
+    query_mode: per_gpu
     # 报价口径：gpu_only 用 search.gpuCostPerHour（纯 GPU 费），
     # bundled 用 dph_total（含磁盘与 SLA 溢价）。默认 gpu_only，跨平台才可比。
     price_scope: gpu_only
@@ -70,6 +72,25 @@ sources:
     # 同样没有历史接口，且 GraphQL 关了 introspection，找不到别的时序入口。
     has_history_api: false
     notes: "minimumBidPrice 常与 uninterruptablePrice 相等，相等时不得记成 spot 折价。"
+
+  datacrunch:
+    enabled: true
+    priority: P0
+    role: neocloud_list_price
+    base_url: "https://api.datacrunch.io/v1"
+    auth: none                     # instance-types 公开目录匿名可用
+    endpoints:
+      instance_types: "/instance-types"
+    include_spot: true
+    include_confidential_compute: true
+    # 只给实例目录和挂牌价，不给库存；不能用 instance type 数推算可用供给。
+    has_history_api: false
+    archive:
+      provider: wayback
+      # 官方 price-history 已返回 410；只补同一公开接口在 Wayback 的真实快照。
+      cdx_url: "https://web.archive.org/cdx/search/cdx"
+      default_days: 92
+    notes: "整机价按 GPU 数折算；1/2/4/8 卡与 Confidential Computing 分 segment。"
 
   # ---- P1/P2：公开 Pricing 网页，没有稳定 API ----
   # 这几家不做自动抓取（页面改版是最高频故障源，静默抓错比没数据更糟）。

@@ -3,9 +3,9 @@ name: ch-gpu-compute-monitor
 version: 1.0.0
 display_name: "GPU 算力价格与供给监控"
 display_name_en: "GPU Compute Price & Supply Monitor"
-description_zh: "跟踪 GPU 算力租赁的成交价、挂牌报价与可用供给，覆盖 B200/H200/H100 三个 SKU 以及 Vast、Runpod、CoreWeave、Nebius、Ornn 等数据源；同时跟踪推理 token 的需求量与价格结构，产出算力供需监控日报与 HTML Dashboard。"
-description_en: "Track GPU compute rental transaction prices, listed rates and available supply across B200/H200/H100 SKUs from Vast, Runpod, CoreWeave, Nebius and Ornn, alongside inference token demand and price structure, and produce daily supply-demand reports with an HTML dashboard."
-description: 当用户要跟踪 GPU 算力租赁的价格与可用供给、判断算力供需是紧还是松、看 B200/H200/H100 的租金走势与代际溢价、比较 Vast/Runpod/CoreWeave/Nebius 等平台的报价、观察 Ornn OCPI 成交价指数、判断 spot 折价与库存档位变化，或要生成 GPU 算力供需监控日报与 HTML Dashboard 时使用此 skill。适用提问包括“现在 H100 租金多少”“B200 价格在涨还是在跌”“GPU 算力紧不紧张”“算力价格拐点到了吗”“Vast 上 H200 报价分布怎么样”“Runpod 库存什么情况”“B200 相对 H200 的溢价在收窄吗”“spot 折价扩大了吗”“出一份今天的算力监控日报”“把算力监控导成网页”，也用于跟踪推理需求端的 token 量与价——看 AI token 用量在涨还是在跌、token 价格跌里有多少是真降价多少是往便宜模型迁移、重建 OpenRouter 全站名义 spend、看付费与免费 token 的结构、判断算力涨价是真需求拉动还是供给收缩。适用提问还包括“AI token 用量涨了多少”“token 价格跌 20% 是真降价吗”“推理需求还在扩张吗”“下游收入池撑不撑得住这么贵的算力”，以及配置每日定时采集、回填历史 90 天数据、补录 CoreWeave/Nebius 挂牌价、排查某个数据源为什么没采到数。脚本只做采集、标准化、确定性统计与渲染；“这是不是真拐点、要不要采信这个信号”由模型判断。不覆盖 GPU 芯片二级市场买卖价、云厂商股票分析、推理毛利率与单位 token 成本地板（需人工吞吐表，尚未启用）；不给买卖建议、目标价或仓位。
+description_zh: "跟踪 GPU 算力租赁的成交价、挂牌报价与可用供给，覆盖 B200/H200/H100 三个主力 SKU，并观察 B300、GB300、MI300X、RTX PRO 6000 等扩展型号；数据源包括 Vast、Runpod、DataCrunch、CoreWeave、Nebius、Ornn；同时跟踪推理 token 的需求量与价格结构，产出算力供需监控日报与 HTML Dashboard。"
+description_en: "Track GPU compute rental transaction prices, listed rates and available supply for core B200/H200/H100 SKUs plus B300, GB300, MI300X, RTX PRO 6000 and other reference models across Vast, Runpod, DataCrunch, CoreWeave, Nebius and Ornn, alongside inference token demand and price structure, and produce daily supply-demand reports with an HTML dashboard."
+description: 当用户要跟踪 GPU 算力租赁的价格与可用供给、判断算力供需是紧还是松、看 B200/H200/H100 的租金走势与代际溢价、查询 B300/GB300/MI300X/RTX PRO 6000 等扩展型号、比较 Vast/Runpod/DataCrunch/CoreWeave/Nebius 等平台的报价、观察 Ornn OCPI 成交价指数、判断 spot 折价与库存档位变化，或要生成 GPU 算力供需监控日报与 HTML Dashboard 时使用此 skill。适用提问包括“现在 H100 租金多少”“B200 价格在涨还是在跌”“B300 有哪些平台报价”“GPU 算力紧不紧张”“算力价格拐点到了吗”“Vast 上 H200 报价分布怎么样”“Runpod 库存什么情况”“B200 相对 H200 的溢价在收窄吗”“spot 折价扩大了吗”“出一份今天的算力监控日报”“把算力监控导成网页”，也用于跟踪推理需求端的 token 量与价——看 AI token 用量在涨还是在跌、token 价格跌里有多少是真降价多少是往便宜模型迁移、重建 OpenRouter 全站名义 spend、看付费与免费 token 的结构、判断算力涨价是真需求拉动还是供给收缩。适用提问还包括“AI token 用量涨了多少”“token 价格跌 20% 是真降价吗”“推理需求还在扩张吗”“下游收入池撑不撑得住这么贵的算力”，以及配置每日定时采集、回填历史 90 天数据、补录 CoreWeave/Nebius 挂牌价、排查某个数据源为什么没采到数。脚本只做采集、标准化、确定性统计与渲染；“这是不是真拐点、要不要采信这个信号”由模型判断。不覆盖 GPU 芯片二级市场买卖价、云厂商股票分析、推理毛利率与单位 token 成本地板（需人工吞吐表，尚未启用）；不给买卖建议、目标价或仓位。
 ---
 
 # GPU 算力价格与供给监控
@@ -32,7 +32,7 @@ description: 当用户要跟踪 GPU 算力租赁的价格与可用供给、判�
 - **SKU 粒度**：canonical id 到 SKU 级（`H100 SXM` 而不是 `H100`）。同日 Runpod 的
   SXM/NVL/PCIe 实测差 35%，合并会让「价格中枢」随混样比例漂移。
 - **历史不同龄**：Ornn 是唯一有历史接口的源，免费层直接给滚动 3 个月日度历史，
-  上线当天就有 90 天曲线；Vast 与 Runpod 只回当下快照，OpenRouter 的日榜同样没有
+  上线当天就有 90 天曲线；Vast、Runpod 与 DataCrunch 只回当下快照，OpenRouter 的日榜同样没有
   历史接口，序列只能从首次采集当天开始往后长，**补不回去**。**报告里必须讲清这个不对称。**
 - **窗口只管成交价**：90 天窗口的前提是「掉出窗口的点明天还能重新取回来」，
   这只对 Ornn 成立。**可用供给、固定篮子真价格、混合价这三条一律出全部历史**——
@@ -84,10 +84,12 @@ description: 当用户要跟踪 GPU 算力租赁的价格与可用供给、判�
 
 ### 参照系：不只看三个主力 SKU
 
-`A100 SXM4` 与 `RTX 5090` 也进库（Ornn 免费层同样给 90 天历史，取它们零额外成本），
-但不进首页三型号同屏。它们的用处是回答一个主力 SKU 自己答不了的问题：
-**高端在涨，是某一代 GPU 结构性紧缺，还是整条算力曲线都在抬？** 如果连消费级的
-RTX 5090 都在同步上行，那更像整体需求在抬。
+观察层与三个主力 SKU 分开入库、出证据，不改首页三型号同屏。`A100 SXM4`、`RTX 5090`
+与 `RTX PRO 6000 WS` 有 Ornn 90 天历史，用来判断高端上涨是单代际紧缺还是整条算力
+曲线都在抬。B300、GB300、MI300X、RTX 4090、L40S 等型号没有 Ornn 指数时，
+`reference_models` 仍给出 Runpod / Vast / DataCrunch 的最新报价、样本数与供给；
+每条报价保留自己的日期和口径，不在观察层硬算跨平台中枢。完整目录见
+`config/gpu_catalog.yaml`，各源实测覆盖见 `references/source_notes.md`。
 
 ### 需求端：量和价要一起看，价还要拆成两半
 
@@ -184,6 +186,10 @@ python scripts/collect.py --dry-run                    # 采但不写库
 输出一份 JSON 摘要：每个源的 status（`ok` / `empty` / `failed`）、行数（价格 / 供给 /
 token 三类分开计）、耗时、未映射的原始标识、降级说明。全部源都失败才返回非 0。
 
+GPU 价格侧的自动源是 Ornn、Vast、Runpod 与 DataCrunch。Vast 按 SKU 分开发问，
+规避单次 64 条上限造成的型号间挤占；某个 SKU 查询失败会改变当天指纹，不与完整
+查询直接比较。DataCrunch 只补标准云按需/spot 报价，不把实例目录当成库存。
+
 `openrouter` 这一路两个接口一起取：rankings 拿模型 × 变体级的日度 token 量，
 `/api/v1/models` 拿挂牌价，按「剥掉日期后缀的 base + variant」join。**join 键少了
 variant 就会错得很离谱**——`:batch` / `:free` 条目与标准条目共用同一个
@@ -207,6 +213,19 @@ python scripts/backfill.py --report-only      # 不取数，只看库里现在�
 只有 `has_history_api: true` 的源会被回填；其余源会在 `no_history_api` 里列出
 原因，而不是假装回填过。`coverage` 段逐条给出首末日期、点数与缺口天数，
 缺口如实报出，不做插值。
+
+### `scripts/backfill_datacrunch_archive.py` —— DataCrunch 存档回填
+
+```bash
+python scripts/backfill_datacrunch_archive.py --days 92 --date 2026-10-29
+python scripts/backfill_datacrunch_archive.py --days 92 --dry-run
+```
+
+官方 `price-history` 已返回 410，不能用 API key 恢复。这个脚本改从 Wayback 下载同一
+`instance-types` 公开接口的历史原始 JSON，最近 92 天能补到多少算多少。观测日使用
+存档抓取日，`quality_flag=archived`，`raw_ref` 保留具体存档 URL；同日多份取最后一份，
+已有实时观测不覆盖。存档是稀疏证据，不插值、不前值填充，也不能当成连续日频序列。
+原始响应与 CDX 清单保存在 `raw/archive/datacrunch/`，摘要给出逐型号首末日期与点数。
 
 ### `scripts/metrics.py` —— 指标与证据包
 
@@ -264,8 +283,8 @@ python scripts/daily_update.py --skip-collect
 
 ### 环境变量
 
-只有 `ALPHA_PG_URL` 是必需的（走 `shared/data/db_core.py` 统一契约）。三个 P0 源
-全部匿名可用，一把 key 都不用配就能跑通；`ORNN_API_KEY`（解锁 3 个月以外的历史与
+只有 `ALPHA_PG_URL` 是必需的（走 `shared/data/db_core.py` 统一契约）。GPU 价格侧
+四个自动源全部匿名可用，一把 key 都不用配就能跑通；`ORNN_API_KEY`（解锁 3 个月以外的历史与
 更多 SKU）/ `VAST_API_KEY` / `RUNPOD_API_KEY` 都是可选项，设了限频更宽松。
 各源的实测契约、字段陷阱与降级策略见 `references/source_notes.md`。
 

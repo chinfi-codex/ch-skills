@@ -1,14 +1,65 @@
 # 数据源实测契约与陷阱
 
-以下全部是 2026-08-25 直连实测的结果，不是从文档抄的。文档会过时，
+各节标明直连实测日期，不把历史实测当成今天仍然成立的事实。文档会过时，
 所以每条都写明"实测到的样子"和"结构变了会怎样表现"。
+
+## 2026-10-29 增量核对：B300、更多 SKU 与样本扩容
+
+- **Ornn 免费名单已从 5 个增至 6 个**，新增 `RTX PRO 6000 WS`；匿名
+  `/api/gpu-types` 与 `/api/daily-index/all` 也返回同一套 6 个 SKU。B300 仍不在
+  Ornn 名单里，所以没有给它登记 Ornn 别名，更不能拿其他源的 B300 价补成 OCPI。
+- **Runpod 已有 B300 真实报价**：`NVIDIA B300 SXM6 AC`，288GB，本次返回
+  community 6.94、secure 8.99 USD/GPU·hour，库存 Low。还核实了 MI300X OAM、
+  RTX 4090、RTX PRO 6000 Server/Workstation、L40S、L40、L4、A40、A100 PCIe、
+  A100 SXM4 40GB、RTX A6000 与 RTX 6000 Ada。平台用 `securePrice=0` 表示部分
+  SKU 不在 secure 市场提供，采集器现在跳过所有非正数价格，避免误记成免费。
+- **Vast 的 64 条返回上限会截断多 SKU 混合查询。** 改成逐 SKU 查询后，同一轮
+  实测的合格样本变化如下；这些数字只证明查询扩容有效，不是固定库存：
+
+  | SKU | 混合查询合格 offer | 逐 SKU 查询合格 offer |
+  |---|---:|---:|
+  | B200 | 3 | 15 |
+  | B300 | 2 | 6 |
+  | H100 SXM | 7 | 19 |
+  | H200 SXM | 4 | 10 |
+  | A100 SXM4 | 4 | 21 |
+  | RTX 5090 | 10 | 40 |
+
+  B300 仍未达到 8 条分位数门槛，所以只出 `offer_min`，不为了"看起来完整"降低门槛。
+  表中 A100 是原始名称的合计；入库时还会按 `gpu_ram` 拆成 40GB 与 80GB，
+  39936MiB 这类 39GB 显示值归入 40GB，匹配不到显存档位则记 unmapped，不再同名混样。
+  RTX 4090、RTX 5090 等热门 SKU 单查也触及 64 条，返回数仍只是下界；`offset` 直接
+  传整数会被接口以 400 拒绝，当前没有已实现的分页假设。
+- **DataCrunch 新接为标准云报价源**：`GET https://api.datacrunch.io/v1/instance-types`
+  匿名可用，本次返回 84 个实例类型，覆盖 B300、GB300、B200、H100/H200、A100、
+  L40S、RTX A6000、RTX 6000 Ada、RTX PRO 6000 等。`price_per_hour` / `spot_price`
+  是整机实例美元小时价，必须除以 `gpu.number_of_gpus`；1/2/4/8 卡分 segment。
+  `B200 CC` / `B300 CC` / `RTX PRO 6000 CC` 是 Confidential Computing 服务档，
+  再单独放进 `confidential_*` segment。部分实例 spot 与按需相同，两个公开字段都照录，
+  不等同于 Runpod 那种 minimumBid 与按需重复的情况。相同 GPU/卡数/服务档的重复实例
+  只有价格完全一致才去重；若同 segment 出现不同价，采集显式失败，不允许主键随机覆盖。
+- **DataCrunch 历史只能走公开存档。** 2026-10-29 实测官方 OpenAPI 仍列出
+  `/v1/instance-types/price-history`，但已标 deprecated，实际请求返回 HTTP 410：
+  动态定价与历史接口均已移除，API key 也无法恢复。Wayback 保存了同一
+  `/v1/instance-types` 的历史原始 JSON；最近 92 天（2026-07-29…10-29）CDX 共有
+  10 份快照、9 个日期，覆盖 2026-08-31…10-15。B300 单卡按需/spot 实测：
+  08-31 7.500/3.750、09-26 8.285/4.143、10-15 9.812/4.906；GB300 同期为
+  8.620/4.310、9.528/4.764、11.280/5.642。用 `backfill_datacrunch_archive.py`
+  回填，存档点 `quality_flag=archived`，不插值、不前值填充、不覆盖实时观测。
+- **DataCrunch 不是供给源**：instance type 是商品目录，不代表当前有货，也不提供
+  历史价格；只写价格表，不写供给表。源目录把 B300 写成 268GB，而 Runpod 与硬件规格
+  是 288GB，本 skill 不擅自改源数据，canonical 映射依据 `model=B300` 与 SXM6 形态，
+  核对时需要知道这个源侧差异。DataCrunch 的 Tesla V100 未标 PCIe/SXM，暂不映射。
+- **本次 Vast query fingerprint 有意断开。** 2026-10-29 之前的混合查询与之后的逐
+  SKU 查询不能直接算 offer 份额、供给数或分位数变化；指标层通过 fingerprint 拒绝
+  这种伪变化，不从新口径反写旧历史。
 
 ## Ornn OCPI（P0，成交价锚）
 
 - **正确的地址**：API base 是 `https://api.ornnai.com`，公开文档在 `https://dashboard.ornnai.com/docs`，取 key 与全量文档在 `data.ornn.com`。PRD 附录里写的 `index.ornn.com/docs` 打不开。
 - **匿名可用**，按 IP 限频。日频 1 次完全够。设了 `ORNN_API_KEY` 会带上，解锁全历史与更多 SKU。
 - **免费层给滚动 3 个月日度历史**（实测 92 个点），正好覆盖首页要的 90D 窗口。**这是全项目唯一一个有历史接口的源**：它上线当天就是完整曲线，而 Vast/Runpod 只能从首次采集当天往后长。报告里必须说清这个不对称，别让读者以为几条线同龄。
-- 免费名单五个 SKU 全部登记在册：三个主力 `B200` / `H200` / `H100 SXM`，外加两个参照系 `A100 SXM4`（上一代的价格地板）与 `RTX 5090`（消费级溢出产能的温度计）。后两个不进首页三型号同屏，但它们的 90 天历史一分钱不多花，拿来判断"高端在涨是不是整条曲线在涨"很有用。
+- 2026-08-25 的免费名单五个 SKU 当时全部登记在册：三个主力 `B200` / `H200` / `H100 SXM`，外加两个参照系 `A100 SXM4`（上一代的价格地板）与 `RTX 5090`（消费级溢出产能的温度计）。后两个不进首页三型号同屏，但它们的 90 天历史一分钱不多花，拿来判断"高端在涨是不是整条曲线在涨"很有用。
 - 注意标识是 `H100 SXM` 带空格，不是 `H100`。
 - 文档明确要求**不要把免费 SKU 名单写死**，每次从 `/api/gpu-types-free` 拉。采集器就是这么做的。
 - `daily-index` 是 T-1 结算，`/api/gpu/:name` 是小时级实时。**今天的跨平台中枢结构性地不含 Ornn**——这不是故障。

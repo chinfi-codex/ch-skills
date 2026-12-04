@@ -47,6 +47,13 @@ CONFIG_DIR = SCRIPT_DIR.parent / "config"
 #   committed_3m     —— 承诺期价，和按需价差 20%+，混进去会假装成降价
 #   spot             —— 可抢占档，单独算折价，不进中枢
 CORE_PRICE_TYPES = ("transaction_index", "offer_median", "on_demand")
+# 观察层只给每个来源一条明确的趋势口径，不把挂牌、spot、最低 offer 混成中枢。
+REFERENCE_TREND_TYPES = (
+    ("ornn", "transaction_index", "default"),
+    ("runpod", "on_demand", "community"),
+    ("vast", "offer_min", "on_demand"),
+    ("datacrunch", "on_demand", "1gpu"),
+)
 CHANGE_WINDOWS = (("1d", 1), ("7d", 7), ("30d", 30))
 
 # 供给与 token 是两条补不回去的序列：Vast / Runpod 只回当下快照，OpenRouter 的
@@ -880,37 +887,160 @@ class Evidence:
             })
         return out
 
-    def reference_models(self) -> Dict[str, Any]:
-        """参照系 SKU（watchlist）的轻量视图：只给成交价序列与变化率。
+    def reference_trends(self, model: str) -> List[Dict[str, Any]]:
+        """观察型号的分源历史，按 query fingerprint 分段，绝不跨口径连线。"""
+        grouped: Dict[Tuple[str, str, str, str, str], Dict[str, Dict[str, Any]]] = defaultdict(dict)
+        selected = {(source, ptype, segment) for source, ptype, segment in REFERENCE_TREND_TYPES}
+        for row in self.prices:
+            if row["gpu_model"] != model or row["quality_flag"] in ("stale", "suspicious"):
+                continue
+            source, ptype, segment = row["source"], row["price_type"], row["market_segment"]
+            if (source, ptype, segment) not in selected:
+                continue
+            value = _f(row["price_usd_gpu_hour"])
+            if value is None:
+                continue
+            key = (source, ptype, segment, row["region"], row.get("query_fingerprint") or "")
+            day = _d(row["obs_date"])
+            candidate = {
+                "date": day, "value": round(value, 6),
+                "sample_count": row.get("sample_count"),
+                "quality_flag": row.get("quality_flag"),
+                "observed_at": str(row.get("observed_at") or ""),
+            }
+            previous = grouped[key].get(day)
+            if previous is None or candidate["observed_at"] >= previous["observed_at"]:
+                grouped[key][day] = candidate
 
-        它们不进首页三型号同屏，也不参与评分和代际溢价。留着是为了回答一个
-        主力 SKU 自己答不了的问题——高端在涨，是某一代结构性紧缺，还是整条
-        算力曲线都在抬？A100 是上一代的价格地板，RTX 5090 是消费级溢出产能
-        的温度计；两者在 Ornn 免费层里同样有 90 天历史，取它们零额外成本。
+        window_start = (date.fromisoformat(self.asof)
+                        - timedelta(days=self.window)).isoformat()
+        trends = []
+        for (source, ptype, segment, region, fp), by_day in sorted(grouped.items()):
+            points = [dict(by_day[day]) for day in sorted(by_day)
+                      if window_start <= day <= self.asof]
+            if not points:
+                continue
+            trends.append({
+                "source": source, "price_type": ptype, "market_segment": segment,
+                "region": region, "query_fingerprint": fp,
+                "points": points, "first_date": points[0]["date"],
+                "last_date": points[-1]["date"],
+                "archived_points": sum(p["quality_flag"] == "archived" for p in points),
+            })
+        return trends
+
+    def consensus_trend(self, model: str) -> List[Dict[str, Any]]:
+        """图表汇总口径：同型号 Ornn + DataCrunch 一源一票，同日取中位数。"""
+        allowed = {("ornn", "transaction_index", "default"),
+                   ("datacrunch", "on_demand", "1gpu")}
+        by_day: Dict[str, Dict[str, Dict[str, Any]]] = defaultdict(dict)
+        for trend in self.reference_trends(model):
+            source_key = (trend["source"], trend["price_type"], trend["market_segment"])
+            if source_key not in allowed:
+                continue
+            for point in trend["points"]:
+                by_day[point["date"]][trend["source"]] = point
+        out = []
+        for day in sorted(by_day):
+            per_source = by_day[day]
+            values = [point["value"] for point in per_source.values()]
+            if not values:
+                continue
+            out.append({
+                "date": day, "value": round(percentile(values, 0.5), 6),
+                "source_count": len(values), "sources": sorted(per_source),
+                "quality_flag": ("archived" if all(
+                    point.get("quality_flag") == "archived"
+                    for point in per_source.values()) else "ok"),
+            })
+        return out
+
+    def reference_models(self) -> Dict[str, Any]:
+        """观察层 SKU 的轻量证据：Ornn 历史曲线 + 各源最新报价与供给。
+
+        它们不进首页三型号同屏，也不参与评分和代际溢价。Ornn 参照系用于回答
+        高端涨价是单代际还是整条曲线；B300 等没有 Ornn 指数的型号也要保留
+        Runpod/Vast/DataCrunch 的最新报价、样本量与库存，不能采完却丢出证据包。
+        每个 quote 自带日期与口径，不在观察层另算跨平台中枢。
         """
         out: Dict[str, Any] = {}
         primary = set(self.catalog.primary_models)
         for model in self.catalog.all_models:
             if model in primary:
                 continue
+            block: Dict[str, Any] = {"role": "reference_only"}
             built = self.price_series(model, "ornn", "transaction_index")
-            if len(built["points"]) < 2:
-                continue
-            block = self.changes(built["points"])
-            window_start = (date.fromisoformat(self.asof)
-                            - timedelta(days=self.window)).isoformat()
-            clipped = {k: v for k, v in built["points"].items()
-                       if window_start <= k <= self.asof}
-            block["series"] = [{"date": k, "value": round(v, 6)}
-                               for k, v in sorted(clipped.items())]
-            if clipped:
-                days = sorted(clipped)
-                first, last = clipped[days[0]], clipped[days[-1]]
-                block["window_change_pct"] = (
-                    round(pct_change(last, first), 4) if first else None)
-                block["window_from"] = {"date": days[0], "value": round(first, 6)}
-            block["role"] = "reference_only"
-            out[model] = block
+            if len(built["points"]) >= 2:
+                block.update(self.changes(built["points"]))
+                window_start = (date.fromisoformat(self.asof)
+                                - timedelta(days=self.window)).isoformat()
+                clipped = {k: v for k, v in built["points"].items()
+                           if window_start <= k <= self.asof}
+                block["series"] = [{"date": k, "value": round(v, 6)}
+                                   for k, v in sorted(clipped.items())]
+                if clipped:
+                    days = sorted(clipped)
+                    first, last = clipped[days[0]], clipped[days[-1]]
+                    block["window_change_pct"] = (
+                        round(pct_change(last, first), 4) if first else None)
+                    block["window_from"] = {"date": days[0], "value": round(first, 6)}
+
+            latest_quotes: Dict[Tuple[str, str, str, str], Dict[str, Any]] = {}
+            for row in self.prices:
+                if row["gpu_model"] != model or row["quality_flag"] in ("stale", "suspicious"):
+                    continue
+                value = _f(row["price_usd_gpu_hour"])
+                if value is None:
+                    continue
+                key = (row["source"], row["price_type"],
+                       row["market_segment"], row["region"])
+                day = _d(row["obs_date"])
+                if key in latest_quotes and day < latest_quotes[key]["date"]:
+                    continue
+                latest_quotes[key] = {
+                    "date": day, "source": row["source"], "price_type": row["price_type"],
+                    "market_segment": row["market_segment"], "region": row["region"],
+                    "value": round(value, 6), "sample_count": row.get("sample_count"),
+                    "node_gpu_count": row.get("node_gpu_count"),
+                    "unit_basis": row.get("unit_basis"),
+                    "price_scope": row.get("price_scope"),
+                    "quality_flag": row.get("quality_flag"),
+                }
+            if latest_quotes:
+                block["quotes"] = sorted(
+                    latest_quotes.values(),
+                    key=lambda row: (row["source"], row["price_type"],
+                                     row["market_segment"], row["region"]))
+
+            latest_supply: Dict[Tuple[str, str], Dict[str, Any]] = {}
+            for row in self.supply:
+                if row["gpu_model"] != model:
+                    continue
+                key = (row["source"], row["market_segment"])
+                day = _d(row["obs_date"])
+                if key in latest_supply and day < latest_supply[key]["date"]:
+                    continue
+                latest_supply[key] = {
+                    "date": day, "source": row["source"],
+                    "market_segment": row["market_segment"],
+                    "offer_count": row.get("offer_count"),
+                    "available_gpu_count": row.get("available_gpu_count"),
+                    "stock_status": row.get("stock_status"),
+                    "available_region_count": row.get("available_region_count"),
+                    "quality_flag": row.get("quality_flag"),
+                }
+            if latest_supply:
+                block["supply"] = sorted(
+                    latest_supply.values(),
+                    key=lambda row: (row["source"], row["market_segment"]))
+            trends = self.reference_trends(model)
+            if trends:
+                block["trends"] = trends
+            display_trend = self.consensus_trend(model)
+            if display_trend:
+                block["display_trend"] = display_trend
+            if len(block) > 1:
+                out[model] = block
         return out
 
     # ---------- 推理 token 量价（需求端）----------
@@ -1744,6 +1874,8 @@ class Evidence:
                 "label": self.catalog.label(model),
                 "cross_platform_median": cross,
                 "by_source": by_source,
+                "trends": self.reference_trends(model),
+                "display_trend": self.consensus_trend(model),
                 "supply": supply,
                 "discounts": disc,
                 "quote_dispersion": self.quote_dispersion(model),

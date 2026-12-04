@@ -58,6 +58,15 @@ def stock_rank(status: Optional[str]) -> Optional[int]:
     return _STOCK_RANK.get(str(status)) if status is not None else None
 
 
+def _positive(value: Any) -> Optional[float]:
+    """平台用 0 表示该 segment 不提供此 SKU，不能当成免费算力入库。"""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
 def collect(cfg: Dict[str, Any], catalog, obs_date: str,
             defaults: Optional[Dict] = None) -> CollectResult:
     defaults = defaults or {}
@@ -91,8 +100,8 @@ def collect(cfg: Dict[str, Any], catalog, obs_date: str,
             continue
         matched += 1
         lowest = entry.get("lowestPrice") or {}
-        on_demand = lowest.get("uninterruptablePrice")
-        bid = lowest.get("minimumBidPrice")
+        on_demand = _positive(lowest.get("uninterruptablePrice"))
+        bid = _positive(lowest.get("minimumBidPrice"))
         stock = lowest.get("stockStatus")
         raw_ref = f"{url}#gpuTypes/{entry.get('id')}"
         no_stock = on_demand is None and stock is None
@@ -103,7 +112,7 @@ def collect(cfg: Dict[str, Any], catalog, obs_date: str,
 
         # community / secure 是两个市场，各自的挂牌价分开存
         for segment, field in (("community", "communityPrice"), ("secure", "securePrice")):
-            value = entry.get(field)
+            value = _positive(entry.get(field))
             if value is None:
                 continue
             result.prices.append(price_row(price_type="on_demand", price=value,
@@ -121,7 +130,7 @@ def collect(cfg: Dict[str, Any], catalog, obs_date: str,
             result.notes.append(
                 f"{model}: minimumBidPrice 等于按需价（{bid}），不记为 spot")
 
-        committed = entry.get("threeMonthPrice")
+        committed = _positive(entry.get("threeMonthPrice"))
         if committed is not None:
             # 承诺期价单独存，绝不能混进"按需价"去比降价
             result.prices.append(price_row(price_type="committed_3m", price=committed,

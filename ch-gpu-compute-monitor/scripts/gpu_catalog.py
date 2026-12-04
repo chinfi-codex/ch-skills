@@ -22,6 +22,10 @@ class GpuCatalog:
         self.models: List[Dict] = raw.get("models") or []
         self.watchlist: List[Dict] = raw.get("watchlist") or []
         self.generation_pairs: List[Dict] = raw.get("generation_pairs") or []
+        self._qualified: Dict[str, List[Dict]] = {}
+        for entry in raw.get("qualified_aliases") or []:
+            key = self._key(entry["source"], entry["raw_id"])
+            self._qualified.setdefault(key, []).append(entry)
         # (source, raw_id) -> canonical id
         self._alias: Dict[str, str] = {}
         # source -> 原始大小写的标识列表（构造查询时要原样传给平台）
@@ -30,22 +34,34 @@ class GpuCatalog:
             for source, names in (entry.get("aliases") or {}).items():
                 bucket = self._raw_by_source.setdefault(source.lower(), [])
                 for name in names:
-                    self._alias[self._key(source, name)] = entry["id"]
+                    self._alias.setdefault(self._key(source, name), entry["id"])
                     if name not in bucket:
                         bucket.append(name)
         self._primary = [m["id"] for m in self.models]
         self._watch = [w["id"] for w in self.watchlist]
-        self._labels = {m["id"]: m.get("label", m["id"]) for m in self.models}
+        self._labels = {m["id"]: m.get("label", m["id"])
+                        for m in self.models + self.watchlist}
 
     @staticmethod
     def _key(source: str, raw_id: str) -> str:
         return f"{source.lower()}::{str(raw_id).strip().lower()}"
 
-    def resolve(self, source: str, raw_id: Optional[str]) -> Optional[str]:
-        """原始标识 → canonical id；认不出返回 None（调用方须记进 unmapped）。"""
+    def resolve(self, source: str, raw_id: Optional[str],
+                gpu_ram_gb: Optional[float] = None) -> Optional[str]:
+        """原始标识 → canonical id；认不出返回 None（调用方须记进 unmapped）。
+
+        同名不同显存的 SKU 由 qualified_aliases 裁决；源侧给了显存却匹配不上时
+        返回 None，不退回未限定别名造成混样。
+        """
         if not raw_id:
             return None
-        return self._alias.get(self._key(source, raw_id))
+        key = self._key(source, raw_id)
+        if gpu_ram_gb is not None and key in self._qualified:
+            for candidate in self._qualified[key]:
+                if abs(float(gpu_ram_gb) - float(candidate["gpu_ram_gb"])) <= 2.0:
+                    return candidate["model"]
+            return None
+        return self._alias.get(key)
 
     def source_aliases(self, source: str, primary_only: bool = False) -> List[str]:
         """该源下已登记的原始标识（保留平台原始大小写），用于构造只拉目标 SKU 的查询。"""

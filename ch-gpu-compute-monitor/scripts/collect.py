@@ -34,6 +34,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 import db_adapter  # noqa: E402
 import validate  # noqa: E402
 import collector_attested as attested  # noqa: E402
+import collector_datacrunch as datacrunch  # noqa: E402
 import collector_openrouter as openrouter  # noqa: E402
 import collector_ornn as ornn  # noqa: E402
 import collector_runpod as runpod  # noqa: E402
@@ -47,6 +48,7 @@ API_COLLECTORS = {
     "ornn": ornn.collect,
     "vast": vast.collect,
     "runpod": runpod.collect,
+    "datacrunch": datacrunch.collect,
     "openrouter": openrouter.collect,
 }
 

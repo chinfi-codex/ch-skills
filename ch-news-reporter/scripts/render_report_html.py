@@ -29,17 +29,21 @@ _DEV_SHARED = SCRIPT_ROOT.parents[1] / "shared"
 sys.path.insert(0, str(_BUNDLED_SHARED if _BUNDLED_SHARED.exists() else _DEV_SHARED))
 
 from html_report import (  # noqa: E402
-    ChartHook,
-    HeroDecoration,
-    HookExpectation,
     HtmlReportBuilder,
-    PillDecoration,
     RenderJob,
+    RenderPlan,
     SectionContract,
     SectionSpec,
     render_report,
 )
 from profile_config import DEFAULT_PROFILE_CONFIG, load_profile, load_profiles, render_config  # noqa: E402
+from news_component_plan import (  # noqa: E402
+    ai_components,
+    geo_components,
+    key_events_component,
+    markdown_components,
+    probability_component,
+)
 
 
 # --------------------------------------------------------------------------- #
@@ -247,6 +251,19 @@ def load_state_history(
     return history
 
 
+def _load_watchboard(path_value: Optional[str]) -> Optional[Dict[str, Any]]:
+    if not path_value:
+        return None
+    path = Path(path_value)
+    if not path.exists():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
 def load_axis_figures(
     args, profile_name: Optional[str], profile_render: Dict[str, Any], stem: str
 ) -> List[Any]:
@@ -401,48 +418,49 @@ def build_job(args) -> RenderJob:
     builder = HtmlReportBuilder(
         title=title, theme=args.theme, meta_text=meta_text, contract=contract
     )
-    # Every news report leads with "一句话结论" — promote it into a hero card.
-    builder.add_decoration(HeroDecoration(heading_prefix="一句话结论", stop_mode="section"))
     pill_set = str(profile_render.get("pill_set") or "")
     pill_rules = PILL_SETS.get(pill_set)
-    if pill_rules:
-        builder.add_decoration(PillDecoration(pill_rules))
+    plan_components = markdown_components(pill_rules or [])
+    plan_datasets: Dict[str, Any] = {}
+
+    board_figure_count = 0
+    if bool(profile_render.get("path_board")):
+        watchboard = _load_watchboard(args.watchboard)
+        if watchboard is not None and profile_name:
+            day = report_date(watchboard, input_path.stem)
+            history = load_state_history(profile_name, day, args.history_days)
+            board_components, board_datasets = geo_components(
+                watchboard, history, configured_probability_labels(profile_render), day
+            )
+            plan_components.extend(board_components)
+            plan_datasets.update(board_datasets)
+            board_figure_count = len(board_components)
+        # The ordered list remains the no-JS source; the plan only enhances it.
+        plan_components.append(key_events_component())
 
     chart_added = False
-    board_figures: List[Any] = []
-    if bool(profile_render.get("path_board")):
-        board_figures, _wb = load_path_board_figures(args, profile_name, profile_render, input_path.stem)
-        for figure in board_figures:
-            builder.add_figure(figure)
-        # 今日边际变化 → 关键事件卡片（view-time 装饰，纯展示层）
-        from geo_path_board import KEY_EVENTS_DECORATION  # noqa: E402
-
-        builder.add_decoration(KEY_EVENTS_DECORATION)
-    if bool(profile_render.get("probability_chart")) and not board_figures:
+    if bool(profile_render.get("probability_chart")) and not board_figure_count:
         wb_path = Path(args.watchboard) if args.watchboard else None
         payload = load_probabilities(wb_path, configured_probability_labels(profile_render))
         if payload is not None:
-            contract_keys = {spec.key for spec in contract.sections} if contract else set()
-            expectations = (
-                [
-                    HookExpectation(
-                        name="profile-probabilities",
-                        target_sec="hero",
-                        expect_count=1,
-                    )
-                ]
-                if "hero" in contract_keys
-                else []
-            )
-            builder.add_chart_hook(
-                ChartHook(name="profile-probabilities", payload=payload, js=PATH_PROB_JS),
-                expects=expectations,
-            )
+            probability, probability_dataset = probability_component(payload)
+            plan_components.append(probability)
+            plan_datasets.update(probability_dataset)
             chart_added = True
 
-    figures = load_axis_figures(args, profile_name, profile_render, input_path.stem)
-    for figure in figures:
-        builder.add_figure(figure)
+    axis_figure_count = 0
+    if bool(profile_render.get("axis_chart")) and profile_name:
+        watchboard = _load_watchboard(args.watchboard)
+        if watchboard is not None:
+            history = load_state_history(
+                profile_name, report_date(watchboard, input_path.stem), args.history_days
+            )
+            axis_components, axis_datasets = ai_components(watchboard, history)
+            plan_components.extend(axis_components)
+            plan_datasets.update(axis_datasets)
+            axis_figure_count = len(axis_components)
+
+    builder.add_render_plan(RenderPlan(components=plan_components, datasets=plan_datasets))
 
     return RenderJob(
         markdown_text=markdown_text,
@@ -452,8 +470,8 @@ def build_job(args) -> RenderJob:
             "profile": profile_name,
             "pills": bool(pill_rules),
             "probability_chart": chart_added,
-            "path_board_figures": len(board_figures),
-            "axis_figures": len(figures),
+            "path_board_figures": board_figure_count,
+            "axis_figures": axis_figure_count,
         },
     )
 

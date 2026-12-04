@@ -1,0 +1,84 @@
+{
+  "report_date": "2026-11-20",
+  "data_expectations": {"cpi_actual_through": "2026-10", "pce_actual_through": "2026-09"},
+  "summary": {
+    "title": "11 月核心 PCE 距 2% 目标",
+    "value": "+1.32pp",
+    "description": "核心 PCE 月度动能降温，但同比目标差距在 10—11 月扩大。基准预测到 1 月仍有约 1.07pp 缺口，政策更可能是 12 月加息、1 月谨慎观望，而非降息。",
+    "status": "目标缺口"
+  },
+  "baseline_scenario": "baseline",
+  "pce_scenarios": [
+    {"id": "baseline", "label": "基准", "monthly": [
+      {"month": "2026-12", "headline_mom": 0.16, "core_mom": 0.24},
+      {"month": "2027-01", "headline_mom": 0.18, "core_mom": 0.22}
+    ]},
+    {"id": "fast", "label": "较快降温", "monthly": [
+      {"month": "2026-12", "headline_mom": 0.08, "core_mom": 0.17},
+      {"month": "2027-01", "headline_mom": 0.08, "core_mom": 0.16}
+    ]},
+    {"id": "hot", "label": "再加速", "monthly": [
+      {"month": "2026-12", "headline_mom": 0.30, "core_mom": 0.32},
+      {"month": "2027-01", "headline_mom": 0.32, "core_mom": 0.34}
+    ]}
+  ],
+  "cpi_forecast": {
+    "months": ["2026-11", "2026-12", "2027-01"], "labels": ["11月", "12月", "1月"],
+    "headline": {"central": [3.86, 3.85, 4.01], "low": [3.86, 3.80, 3.90], "high": [3.86, 3.90, 4.10]},
+    "core": {"central": [2.87, 2.89, 2.98], "low": [2.87, 2.85, 2.90], "high": [2.87, 2.95, 3.05]}
+  },
+  "scenario_comparison": [
+    {"label": "较快降温", "headline": 3.55, "core": 2.75, "headline_pce": 3.31, "core_pce": 2.93},
+    {"label": "基准", "headline": 4.01, "core": 2.98, "headline_pce": 3.49, "core_pce": 3.07},
+    {"label": "再加速", "headline": 4.30, "core": 3.20, "headline_pce": 3.78, "core_pce": 3.27}
+  ],
+  "speaker_interpretations": [
+    {
+      "url": "https://www.federalreserve.gov/newsevents/speech/jefferson20261119a.htm",
+      "name": "Philip Jefferson", "role": "联储副主席", "date": "2026-11-19", "stance": "条件式偏鹰", "confidence": "中低",
+      "evidence": "通胀预期若有失锚风险，应更强反应；若价格压力受控，则可优先关注就业下行风险。当前 AI 建设仍推升需求与通胀。",
+      "inference": "未承诺具体动作。核心 PCE 目标差距扩大时更可能接受继续收紧；金融条件或就业转弱则支持暂停。"
+    },
+    {
+      "url": "https://www.federalreserve.gov/newsevents/speech/bowman20261110a.htm",
+      "name": "Michelle Bowman", "role": "联储理事", "date": "2026-11-10", "stance": "谨慎偏鹰", "confidence": "中",
+      "evidence": "通胀压力持续、劳动力市场走强，仍需让通胀靠近 2%；同时强调金融条件收紧的成本和政策无预设路径。",
+      "inference": "支持维持紧缩并倾向 12 月加息，但更关注利率敏感部门成本，因而更偏 25bp 而非 50bp。"
+    },
+    {
+      "url": "https://www.federalreserve.gov/newsevents/speech/waller20261110a.htm",
+      "name": "Christopher Waller", "role": "联储理事", "date": "2026-11-10", "stance": "明确偏鹰", "confidence": "高/中",
+      "evidence": "即使 10 月通胀改善，也支持 12 月加 25bp；若核心 CPI 约 0.3%或更高，应考虑 50bp。10 月核心 CPI 实际为 0.296%。",
+      "inference": "按一位小数，其实际值触发预设条件，推导至少支持 25bp，且 50bp 风险上升；但没有数据后的正式确认，不把 50bp 当成既定立场。"
+    },
+    {
+      "url": "https://www.richmondfed.org/press_room/speeches/thomas_i_barkin/2026/barkin_speech_20261109",
+      "name": "Tom Barkin", "role": "里士满联储主席", "date": "2026-11-09", "stance": "渐进偏鹰", "confidence": "中",
+      "evidence": "需求健康、通胀顽固，风险偏向通胀一侧；政策方向相对明确，但应谨慎行动。",
+      "inference": "方向支持进一步收紧，幅度更偏渐进 25bp。地区联储主席观点不等同于正式投票承诺。"
+    },
+    {
+      "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261028a.htm",
+      "name": "Beth Hammack", "role": "克利夫兰联储主席", "date": "2026-10-28", "stance": "行动偏鹰", "confidence": "高/中",
+      "evidence": "10 月会议投反对票，主张立即加息 25bp。11 月 17 日最新公开演讲主题为国债市场干预，不提供新的短期利率指引。",
+      "inference": "实际行动证明其偏鹰；若没有新的公开回撤，继续支持收紧的可能性较高，但不能据此推断支持 50bp。"
+    },
+    {
+      "url": "https://www.federalreserve.gov/newsevents/speech/warsh20261116a.htm",
+      "name": "Kevin Warsh", "role": "联储主席", "date": "2026-11-16", "stance": "无新增信号", "confidence": "低",
+      "evidence": "讲话聚焦 AI、生产率与就业的长期情景，没有给出新的短期利率指引。",
+      "inference": "不从该讲话推导 12 月行动。主席层面的短期意图仍以 FOMC 声明和纪要为准。"
+    }
+  ],
+  "policy": {
+    "current_range": "3.75%—4.00%",
+    "intent_baseline": {
+      "december": "加息 25bp；50bp 为上行尾部风险",
+      "january": "暂停并保留后续加息选项；置信度低，市场仍略偏加息"
+    }
+  },
+  "chart_notes": {
+    "pce_forecast": "核心 PCE 基准为 3.32% → 3.25% → 3.07%；月度降温仍不足以让三个月内回到 2%。",
+    "scenarios": "即使较快降温，核心 PCE 仍约 2.93%；再加速会提高 12 月 50bp 或 1 月继续加息的风险。"
+  }
+}

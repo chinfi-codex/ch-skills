@@ -126,6 +126,18 @@ def market_day(trade_date: str) -> dict:
     return {"rows": rows, "notes": notes}
 
 
+def market_sentiment(trade_date: str) -> Optional[float]:
+    """Read the same market_history sentiment used by capacity quotas."""
+    with get_connection() as conn:
+        if not table_exists(conn, "market_history"):
+            return None
+        ph = placeholder()
+        cur = conn.cursor()
+        cur.execute(f"SELECT sentiment FROM market_history WHERE date={ph}", (trade_date,))
+        row = cur.fetchone()
+    return float(row[0]) if row and row[0] is not None else None
+
+
 def prior_days(trade_date: str, n: int = 4) -> dict:
     """{ts_code: [前 n 个交易日的 daily 行（升序）]}，前一交易日附 up_limit。供首板与 5 日涨幅判定。"""
     start = (date.fromisoformat(trade_date) - timedelta(days=30)).isoformat()

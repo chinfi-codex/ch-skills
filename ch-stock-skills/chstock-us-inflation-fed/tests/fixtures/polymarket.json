@@ -1,0 +1,9 @@
+[
+  {"title": "Fed Decision in December?", "slug": "fed-december", "markets": [
+    {"question": "Will the Fed decrease interest rates by 25 bps after the December 2026 meeting?", "outcomes": "[\"Yes\", \"No\"]", "outcomePrices": "[\"0.1\", \"0.9\"]", "volume24hr": 100, "endDate": "2026-12-09"},
+    {"question": "Will there be no change in Fed interest rates after the December 2026 meeting?", "outcomes": "[\"Yes\", \"No\"]", "outcomePrices": "[\"0.2\", \"0.8\"]", "volume24hr": 100, "endDate": "2026-12-09"},
+    {"question": "Will the Federal Reserve Hike rates by 25bps at their December 2026 meeting?", "outcomes": "[\"Yes\", \"No\"]", "outcomePrices": "[\"0.4\", \"0.6\"]", "volume24hr": 100, "endDate": "2026-12-09"},
+    {"question": "Will the Federal Reserve Hike rates by 50bps at their December 2026 meeting?", "outcomes": "[\"Yes\", \"No\"]", "outcomePrices": "[\"0.3\", \"0.7\"]", "volume24hr": 100, "endDate": "2026-12-09"}
+  ]},
+  {"title": "How many Fed rate cuts in 2026?", "markets": []}
+]

@@ -27,6 +27,8 @@ from .decorations import (
 )
 from .figures import StaticFigure, insert_figures
 from .markdown_engine import render_markdown
+from .render_plan import RenderPlan, RenderPlanError
+from .component_registry import component_catalog, get_component_spec
 from .static_decorations import colorize_cell, decorate_static
 from .text_validator import validate_text_preserved
 
@@ -52,6 +54,10 @@ __all__ = [
     "chartkit_js",
     "list_themes",
     "render_markdown",
+    "RenderPlan",
+    "RenderPlanError",
+    "component_catalog",
+    "get_component_spec",
     "decorate_static",
     "colorize_cell",
     "validate_text_preserved",

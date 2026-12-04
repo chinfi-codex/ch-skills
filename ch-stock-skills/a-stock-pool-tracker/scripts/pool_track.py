@@ -81,8 +81,11 @@ def track_member(member: dict, asof: str, rules: dict, apply: bool, themes: dict
     signals = pool_rules.entry_signals(m, rules) if decision["to"] == "active" else []
 
     theme = themes.get(member.get("theme_id") or "")
+    policies = [pool_rules.review_signal_policy(s, m, member, theme, rules) for s in signals]
     out = dict(base, metrics=m, exit_hits=hits, decision=decision, signals=signals,
-               theme_state=({k: theme.get(k) for k in ("name", "state", "state_prev", "stars", "position", "crowding")}
+               signal_policies=policies,
+               theme_state=({k: theme.get(k) for k in ("name", "state", "state_prev", "stars", "position",
+                                                        "crowding", "asof", "stale_days", "stale", "usable")}
                             if theme else None),
                recent_events=pool_store.events(member["ts_code"], member["entry_date"],
                                                since=(date.fromisoformat(asof) - timedelta(days=7)).isoformat()))
@@ -106,8 +109,13 @@ def track_member(member: dict, asof: str, rules: dict, apply: bool, themes: dict
         pool_store.add_event(code, entry, asof, "status",
                              f"{decision['from']} → {to}", detail=decision["reason"])
     pool_store.update_member(code, entry, **fields)
-    for sig in signals:
+    for sig, policy in zip(signals, policies):
         pool_store.add_event(code, entry, asof, "signal", sig["label"], detail=sig["fact"])
+        pool_store.upsert_signal(member, asof, sig, policy, theme)
+    snapshot = next((r for r in pool_store.daily_history(code, entry, 1000) if r["trade_date"] == asof), None)
+    if snapshot:
+        for key in ("verdict", "note", "capacity_score", "capacity_rank"):
+            out[key] = snapshot.get(key)
     return out
 
 
@@ -164,7 +172,8 @@ def main() -> int:
         "theme_context_note": None if ctx.get("available") else ctx.get("reason"),
         "transitions": [{"ts_code": r["ts_code"], "name": r["name"], **r["decision"]}
                         for r in tracked if r["decision"]["changed"] or r["decision"]["suggest_remove"]],
-        "signals": [dict(s, ts_code=r["ts_code"], name=r["name"]) for r in tracked for s in r["signals"]],
+        "signals": [dict(s, ts_code=r["ts_code"], name=r["name"], policy=p)
+                    for r in tracked for s, p in zip(r["signals"], r.get("signal_policies", []))],
         "deep_news_targets": deep,
         "suspended": [{"ts_code": r["ts_code"], "name": r["name"], "last_bar": r["last_bar"]}
                       for r in results if r.get("suspended")],

@@ -37,9 +37,9 @@ from __future__ import annotations
 import html
 import re
 from dataclasses import dataclass, field
-from typing import List, Sequence
+from typing import List, Sequence, Tuple
 
-_HEADING_RE = re.compile(r"<h([1-6])\b[^>]*>(.*?)</h\1>", re.DOTALL | re.IGNORECASE)
+_HEADING_RE = re.compile(r"<h([1-6])\b([^>]*)>(.*?)</h\1>", re.DOTALL | re.IGNORECASE)
 _TAG_RE = re.compile(r"<[^>]+>")
 
 PLACEMENTS = ("before", "after", "section_end")
@@ -95,12 +95,19 @@ class StaticFigure:
     subtitle: str = ""
     caption: str = ""
     css: str = ""
+    section_key: str = ""
+    component_id: str = ""
+    component_type: str = ""
+    on_missing_anchor: str = "append"
+    caption_is_html: bool = True
 
     def __post_init__(self) -> None:
         if self.placement not in PLACEMENTS:
             raise ValueError(f"unknown placement {self.placement!r}; use one of {PLACEMENTS}")
         if self.match not in ("first", "last"):
             raise ValueError(f"unknown match {self.match!r}; use 'first' or 'last'")
+        if self.on_missing_anchor not in ("append", "omit", "error"):
+            raise ValueError("on_missing_anchor must be append, omit or error")
 
     def block_html(self) -> str:
         head = ""
@@ -108,9 +115,17 @@ class StaticFigure:
             head += f'<div class="rf-title">{html.escape(self.title)}</div>'
         if self.subtitle:
             head += f'<div class="rf-sub">{html.escape(self.subtitle)}</div>'
-        cap = f'<div class="rf-cap">{self.caption}</div>' if self.caption else ""
+        caption = self.caption if self.caption_is_html else html.escape(self.caption)
+        cap = f'<div class="rf-cap">{caption}</div>' if caption else ""
+        component_attrs = ""
+        if self.component_id:
+            component_attrs = (
+                f' data-component-id="{html.escape(self.component_id, quote=True)}"'
+                f' data-component-type="{html.escape(self.component_type, quote=True)}"'
+                f' data-component-section="{html.escape(self.section_key, quote=True)}"'
+            )
         return (
-            '<section class="report-figure">'
+            f'<section class="report-figure"{component_attrs}>'
             f'<div class="rf-card">{head}{self.html}{cap}</div>'
             "</section>"
         )
@@ -124,37 +139,93 @@ def _insert_at(body: str, index: int, markup: str) -> str:
     return body[:index] + markup + body[index:]
 
 
-def insert_figures(body_html: str, figures: Sequence[StaticFigure]) -> str:
-    """Splice each figure into *body_html* at its anchor.
+def _section_of(attributes: str) -> str:
+    match = re.search(r"\bdata-sec\s*=\s*(['\"])(.*?)\1", attributes, re.IGNORECASE)
+    return html.unescape(match.group(2)) if match else ""
 
-    Offsets shift as figures are inserted, so headings are re-scanned per
-    figure. A figure whose anchor is not found is appended at the end rather
-    than dropped — a missing heading should not silently lose a chart.
+
+_SECTION_TAG_RE = re.compile(r"</?section\b[^>]*>", re.IGNORECASE)
+
+
+def _figure_ranges(body_html: str) -> List[Tuple[int, int]]:
+    """Return outer figure spans so their internal headings are not report anchors."""
+    ranges: List[Tuple[int, int]] = []
+    start = None
+    depth = 0
+    for match in _SECTION_TAG_RE.finditer(body_html):
+        token = match.group(0)
+        closing = token.startswith("</")
+        if start is None:
+            if not closing and re.search(r"\bclass\s*=\s*(['\"])[^'\"]*\breport-figure\b", token):
+                start = match.start()
+                depth = 1
+            continue
+        if closing:
+            depth -= 1
+            if depth == 0:
+                ranges.append((start, match.end()))
+                start = None
+        else:
+            depth += 1
+    return ranges
+
+
+def insert_figures(body_html: str, figures: Sequence[StaticFigure]) -> str:
+    """Splice figures into the body, preserving legacy and stable-key anchors.
+
+    Legacy figures keep their append-on-miss behaviour.  Declarative components
+    default to an explicit error so a chart can never silently move to the end.
     """
     out = body_html
     for fig in figures:
         markup = fig.block_html()
+        figure_ranges = _figure_ranges(out)
         headings = [
-            (m.start(), m.end(), int(m.group(1)), _heading_text(m.group(2)))
+            (m.start(), m.end(), int(m.group(1)), _heading_text(m.group(3)), m.group(2))
             for m in _HEADING_RE.finditer(out)
+            if not any(start <= m.start() < end for start, end in figure_ranges)
         ]
         target = None
-        for wanted in fig.anchor:
-            hits = [i for i, (_s, _e, _lvl, txt) in enumerate(headings) if wanted in txt]
+        if fig.section_key:
+            hits = [i for i, heading in enumerate(headings) if _section_of(heading[4]) == fig.section_key]
+            if len(hits) > 1:
+                from .render_plan import RenderPlanError
+                raise RenderPlanError(
+                    f"{fig.component_id or 'figure'}.anchor: section {fig.section_key!r} is ambiguous"
+                )
             if hits:
                 target = hits[-1] if fig.match == "last" else hits[0]
-                break
+            elif fig.anchor:
+                for wanted in fig.anchor:
+                    fallback_hits = [i for i, heading in enumerate(headings) if wanted in heading[3]]
+                    if fallback_hits:
+                        target = fallback_hits[-1] if fig.match == "last" else fallback_hits[0]
+                        break
+        else:
+            for wanted in fig.anchor:
+                hits = [i for i, heading in enumerate(headings) if wanted in heading[3]]
+                if hits:
+                    target = hits[-1] if fig.match == "last" else hits[0]
+                    break
         if target is None:
+            if fig.on_missing_anchor == "omit":
+                continue
+            if fig.on_missing_anchor == "error":
+                from .render_plan import RenderPlanError
+                raise RenderPlanError(
+                    f"{fig.component_id or 'figure'}.anchor: section "
+                    f"{fig.section_key or fig.anchor!r} was not found; refusing to append implicitly"
+                )
             out += markup
             continue
-        start, end, level, _txt = headings[target]
+        start, end, level, _txt, _attributes = headings[target]
         if fig.placement == "before":
             out = _insert_at(out, start, markup)
         elif fig.placement == "after":
             out = _insert_at(out, end, markup)
         else:  # section_end
             nxt = next(
-                (s for s, _e, lvl, _t in headings[target + 1:] if lvl <= level),
+                (s for s, _e, lvl, _t, _a in headings[target + 1:] if lvl <= level),
                 None,
             )
             out = _insert_at(out, nxt, markup) if nxt is not None else out + markup

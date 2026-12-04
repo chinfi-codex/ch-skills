@@ -1,0 +1,502 @@
+OK checked: ch-stock-skills/a-stock-daily-market-sense
+OK checked: ch-news-reporter
+发现 19 个 skill:
+  - a-stock-analyzer  (ch-stock-skills/a-stock-analyzer)
+  - a-stock-daily-market-sense  (ch-stock-skills/a-stock-daily-market-sense)
+  - a-stock-earnings-forecast  (ch-stock-skills/a-stock-earnings-forecast)
+  - a-stock-pool-tracker  (ch-stock-skills/a-stock-pool-tracker)
+  - a-stock-quarterly-report  (ch-stock-skills/a-stock-quarterly-report)
+  - ch-ai-eng-tracker  (ch-ai-eng-tracker)
+  - ch-dc-credit-monitor  (ch-dc-credit-monitor)
+  - ch-gpu-compute-monitor  (ch-gpu-compute-monitor)
+  - ch-news-reporter  (ch-news-reporter)
+  - ch-proactive-agent  (ch-proactive-agent)
+  - ch-vault-chain-brief  (ch-vault-chain-brief)
+  - chstock-cninfo-announcement  (ch-stock-skills/chstock-cninfo-announcement)
+  - chstock-interactive-qa  (ch-stock-skills/chstock-interactive-qa)
+  - chstock-macro-monitor  (ch-stock-skills/chstock-macro-monitor)
+  - chstock-market-telegraphs  (ch-stock-skills/chstock-market-telegraphs)
+  - chstock-us-inflation-fed  (ch-stock-skills/chstock-us-inflation-fed)
+  - chstock-usmarket-report  (ch-stock-skills/chstock-usmarket-report)
+  - notify_push  (notify_push)
+  - us-ai-semi-earnings  (ch-stock-skills/us-ai-semi-earnings)
+
+==================================================
+Target: kimi-code -> /Users/chenhuizhang/.kimi-code/skills
+==================================================
+  [DRY-RUN] 将确保目标目录存在: /Users/chenhuizhang/.kimi-code/skills
+  [DRY-RUN] 将镜像同步: a-stock-analyzer -> /Users/chenhuizhang/.kimi-code/skills/a-stock-analyzer
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.kimi-code/skills/a-stock-analyzer/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-code/skills/a-stock-analyzer/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: a-stock-daily-market-sense -> /Users/chenhuizhang/.kimi-code/skills/a-stock-daily-market-sense
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.kimi-code/skills/a-stock-daily-market-sense/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-code/skills/a-stock-daily-market-sense/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: output_gate -> /Users/chenhuizhang/.kimi-code/skills/a-stock-daily-market-sense/scripts/_shared/output_gate
+  [DRY-RUN] 将镜像同步: skill_runtime -> /Users/chenhuizhang/.kimi-code/skills/a-stock-daily-market-sense/scripts/_shared/skill_runtime
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.kimi-code/skills/a-stock-daily-market-sense/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: a-stock-earnings-forecast -> /Users/chenhuizhang/.kimi-code/skills/a-stock-earnings-forecast
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.kimi-code/skills/a-stock-earnings-forecast/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-code/skills/a-stock-earnings-forecast/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: a-stock-pool-tracker -> /Users/chenhuizhang/.kimi-code/skills/a-stock-pool-tracker
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.kimi-code/skills/a-stock-pool-tracker/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-code/skills/a-stock-pool-tracker/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.kimi-code/skills/a-stock-pool-tracker/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: a-stock-quarterly-report -> /Users/chenhuizhang/.kimi-code/skills/a-stock-quarterly-report
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.kimi-code/skills/a-stock-quarterly-report/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-code/skills/a-stock-quarterly-report/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-ai-eng-tracker -> /Users/chenhuizhang/.kimi-code/skills/ch-ai-eng-tracker
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-code/skills/ch-ai-eng-tracker/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.kimi-code/skills/ch-ai-eng-tracker/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: ch-dc-credit-monitor -> /Users/chenhuizhang/.kimi-code/skills/ch-dc-credit-monitor
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.kimi-code/skills/ch-dc-credit-monitor/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-code/skills/ch-dc-credit-monitor/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-gpu-compute-monitor -> /Users/chenhuizhang/.kimi-code/skills/ch-gpu-compute-monitor
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.kimi-code/skills/ch-gpu-compute-monitor/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-code/skills/ch-gpu-compute-monitor/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-news-reporter -> /Users/chenhuizhang/.kimi-code/skills/ch-news-reporter
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.kimi-code/skills/ch-news-reporter/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-code/skills/ch-news-reporter/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: output_gate -> /Users/chenhuizhang/.kimi-code/skills/ch-news-reporter/scripts/_shared/output_gate
+  [DRY-RUN] 将镜像同步: skill_runtime -> /Users/chenhuizhang/.kimi-code/skills/ch-news-reporter/scripts/_shared/skill_runtime
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.kimi-code/skills/ch-news-reporter/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.kimi-code/skills/ch-news-reporter/scripts/_shared/yahoo_http
+  [DRY-RUN] 将镜像同步: ch-proactive-agent -> /Users/chenhuizhang/.kimi-code/skills/ch-proactive-agent
+  [DRY-RUN] 将镜像同步: ch-vault-chain-brief -> /Users/chenhuizhang/.kimi-code/skills/ch-vault-chain-brief
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.kimi-code/skills/ch-vault-chain-brief/scripts/_shared
+  [DRY-RUN] 将镜像同步: chstock-cninfo-announcement -> /Users/chenhuizhang/.kimi-code/skills/chstock-cninfo-announcement
+  [DRY-RUN] 将镜像同步: chstock-interactive-qa -> /Users/chenhuizhang/.kimi-code/skills/chstock-interactive-qa
+  [DRY-RUN] 将镜像同步: chstock-macro-monitor -> /Users/chenhuizhang/.kimi-code/skills/chstock-macro-monitor
+  [DRY-RUN] 将镜像同步: chstock-market-telegraphs -> /Users/chenhuizhang/.kimi-code/skills/chstock-market-telegraphs
+  [DRY-RUN] 将镜像同步: chstock-us-inflation-fed -> /Users/chenhuizhang/.kimi-code/skills/chstock-us-inflation-fed
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-code/skills/chstock-us-inflation-fed/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: chstock-usmarket-report -> /Users/chenhuizhang/.kimi-code/skills/chstock-usmarket-report
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-code/skills/chstock-usmarket-report/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.kimi-code/skills/chstock-usmarket-report/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.kimi-code/skills/chstock-usmarket-report/scripts/_shared/yahoo_http
+  [DRY-RUN] 将镜像同步: notify_push -> /Users/chenhuizhang/.kimi-code/skills/notify_push
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-code/skills/notify_push/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: us-ai-semi-earnings -> /Users/chenhuizhang/.kimi-code/skills/us-ai-semi-earnings
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.kimi-code/skills/us-ai-semi-earnings/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-code/skills/us-ai-semi-earnings/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.kimi-code/skills/us-ai-semi-earnings/scripts/_shared/yahoo_http
+  [DRY-RUN] 将写入 manifest: /Users/chenhuizhang/.kimi-code/skills/.skill-sync-manifest.json
+
+==================================================
+Target: kimi-work -> /Users/chenhuizhang/.kimi-work/skills
+==================================================
+  [DRY-RUN] 将确保目标目录存在: /Users/chenhuizhang/.kimi-work/skills
+  [DRY-RUN] 将镜像同步: a-stock-analyzer -> /Users/chenhuizhang/.kimi-work/skills/a-stock-analyzer
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.kimi-work/skills/a-stock-analyzer/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-work/skills/a-stock-analyzer/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: a-stock-daily-market-sense -> /Users/chenhuizhang/.kimi-work/skills/a-stock-daily-market-sense
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.kimi-work/skills/a-stock-daily-market-sense/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-work/skills/a-stock-daily-market-sense/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: output_gate -> /Users/chenhuizhang/.kimi-work/skills/a-stock-daily-market-sense/scripts/_shared/output_gate
+  [DRY-RUN] 将镜像同步: skill_runtime -> /Users/chenhuizhang/.kimi-work/skills/a-stock-daily-market-sense/scripts/_shared/skill_runtime
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.kimi-work/skills/a-stock-daily-market-sense/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: a-stock-earnings-forecast -> /Users/chenhuizhang/.kimi-work/skills/a-stock-earnings-forecast
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.kimi-work/skills/a-stock-earnings-forecast/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-work/skills/a-stock-earnings-forecast/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: a-stock-pool-tracker -> /Users/chenhuizhang/.kimi-work/skills/a-stock-pool-tracker
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.kimi-work/skills/a-stock-pool-tracker/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-work/skills/a-stock-pool-tracker/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.kimi-work/skills/a-stock-pool-tracker/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: a-stock-quarterly-report -> /Users/chenhuizhang/.kimi-work/skills/a-stock-quarterly-report
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.kimi-work/skills/a-stock-quarterly-report/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-work/skills/a-stock-quarterly-report/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-ai-eng-tracker -> /Users/chenhuizhang/.kimi-work/skills/ch-ai-eng-tracker
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-work/skills/ch-ai-eng-tracker/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.kimi-work/skills/ch-ai-eng-tracker/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: ch-dc-credit-monitor -> /Users/chenhuizhang/.kimi-work/skills/ch-dc-credit-monitor
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.kimi-work/skills/ch-dc-credit-monitor/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-work/skills/ch-dc-credit-monitor/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-gpu-compute-monitor -> /Users/chenhuizhang/.kimi-work/skills/ch-gpu-compute-monitor
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.kimi-work/skills/ch-gpu-compute-monitor/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-work/skills/ch-gpu-compute-monitor/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-news-reporter -> /Users/chenhuizhang/.kimi-work/skills/ch-news-reporter
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.kimi-work/skills/ch-news-reporter/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-work/skills/ch-news-reporter/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: output_gate -> /Users/chenhuizhang/.kimi-work/skills/ch-news-reporter/scripts/_shared/output_gate
+  [DRY-RUN] 将镜像同步: skill_runtime -> /Users/chenhuizhang/.kimi-work/skills/ch-news-reporter/scripts/_shared/skill_runtime
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.kimi-work/skills/ch-news-reporter/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.kimi-work/skills/ch-news-reporter/scripts/_shared/yahoo_http
+  [DRY-RUN] 将镜像同步: ch-proactive-agent -> /Users/chenhuizhang/.kimi-work/skills/ch-proactive-agent
+  [DRY-RUN] 将镜像同步: ch-vault-chain-brief -> /Users/chenhuizhang/.kimi-work/skills/ch-vault-chain-brief
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.kimi-work/skills/ch-vault-chain-brief/scripts/_shared
+  [DRY-RUN] 将镜像同步: chstock-cninfo-announcement -> /Users/chenhuizhang/.kimi-work/skills/chstock-cninfo-announcement
+  [DRY-RUN] 将镜像同步: chstock-interactive-qa -> /Users/chenhuizhang/.kimi-work/skills/chstock-interactive-qa
+  [DRY-RUN] 将镜像同步: chstock-macro-monitor -> /Users/chenhuizhang/.kimi-work/skills/chstock-macro-monitor
+  [DRY-RUN] 将镜像同步: chstock-market-telegraphs -> /Users/chenhuizhang/.kimi-work/skills/chstock-market-telegraphs
+  [DRY-RUN] 将镜像同步: chstock-us-inflation-fed -> /Users/chenhuizhang/.kimi-work/skills/chstock-us-inflation-fed
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-work/skills/chstock-us-inflation-fed/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: chstock-usmarket-report -> /Users/chenhuizhang/.kimi-work/skills/chstock-usmarket-report
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-work/skills/chstock-usmarket-report/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.kimi-work/skills/chstock-usmarket-report/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.kimi-work/skills/chstock-usmarket-report/scripts/_shared/yahoo_http
+  [DRY-RUN] 将镜像同步: notify_push -> /Users/chenhuizhang/.kimi-work/skills/notify_push
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-work/skills/notify_push/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: us-ai-semi-earnings -> /Users/chenhuizhang/.kimi-work/skills/us-ai-semi-earnings
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.kimi-work/skills/us-ai-semi-earnings/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.kimi-work/skills/us-ai-semi-earnings/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.kimi-work/skills/us-ai-semi-earnings/scripts/_shared/yahoo_http
+  [DRY-RUN] 将写入 manifest: /Users/chenhuizhang/.kimi-work/skills/.skill-sync-manifest.json
+
+==================================================
+Target: claude -> /Users/chenhuizhang/.claude/skills
+==================================================
+  [DRY-RUN] 将确保目标目录存在: /Users/chenhuizhang/.claude/skills
+  [DRY-RUN] 将镜像同步: a-stock-analyzer -> /Users/chenhuizhang/.claude/skills/a-stock-analyzer
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.claude/skills/a-stock-analyzer/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.claude/skills/a-stock-analyzer/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: a-stock-daily-market-sense -> /Users/chenhuizhang/.claude/skills/a-stock-daily-market-sense
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.claude/skills/a-stock-daily-market-sense/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.claude/skills/a-stock-daily-market-sense/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: output_gate -> /Users/chenhuizhang/.claude/skills/a-stock-daily-market-sense/scripts/_shared/output_gate
+  [DRY-RUN] 将镜像同步: skill_runtime -> /Users/chenhuizhang/.claude/skills/a-stock-daily-market-sense/scripts/_shared/skill_runtime
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.claude/skills/a-stock-daily-market-sense/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: a-stock-earnings-forecast -> /Users/chenhuizhang/.claude/skills/a-stock-earnings-forecast
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.claude/skills/a-stock-earnings-forecast/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.claude/skills/a-stock-earnings-forecast/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: a-stock-pool-tracker -> /Users/chenhuizhang/.claude/skills/a-stock-pool-tracker
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.claude/skills/a-stock-pool-tracker/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.claude/skills/a-stock-pool-tracker/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.claude/skills/a-stock-pool-tracker/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: a-stock-quarterly-report -> /Users/chenhuizhang/.claude/skills/a-stock-quarterly-report
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.claude/skills/a-stock-quarterly-report/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.claude/skills/a-stock-quarterly-report/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-ai-eng-tracker -> /Users/chenhuizhang/.claude/skills/ch-ai-eng-tracker
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.claude/skills/ch-ai-eng-tracker/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.claude/skills/ch-ai-eng-tracker/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: ch-dc-credit-monitor -> /Users/chenhuizhang/.claude/skills/ch-dc-credit-monitor
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.claude/skills/ch-dc-credit-monitor/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.claude/skills/ch-dc-credit-monitor/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-gpu-compute-monitor -> /Users/chenhuizhang/.claude/skills/ch-gpu-compute-monitor
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.claude/skills/ch-gpu-compute-monitor/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.claude/skills/ch-gpu-compute-monitor/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-news-reporter -> /Users/chenhuizhang/.claude/skills/ch-news-reporter
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.claude/skills/ch-news-reporter/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.claude/skills/ch-news-reporter/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: output_gate -> /Users/chenhuizhang/.claude/skills/ch-news-reporter/scripts/_shared/output_gate
+  [DRY-RUN] 将镜像同步: skill_runtime -> /Users/chenhuizhang/.claude/skills/ch-news-reporter/scripts/_shared/skill_runtime
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.claude/skills/ch-news-reporter/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.claude/skills/ch-news-reporter/scripts/_shared/yahoo_http
+  [DRY-RUN] 将镜像同步: ch-proactive-agent -> /Users/chenhuizhang/.claude/skills/ch-proactive-agent
+  [DRY-RUN] 将镜像同步: ch-vault-chain-brief -> /Users/chenhuizhang/.claude/skills/ch-vault-chain-brief
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.claude/skills/ch-vault-chain-brief/scripts/_shared
+  [DRY-RUN] 将镜像同步: chstock-cninfo-announcement -> /Users/chenhuizhang/.claude/skills/chstock-cninfo-announcement
+  [DRY-RUN] 将镜像同步: chstock-interactive-qa -> /Users/chenhuizhang/.claude/skills/chstock-interactive-qa
+  [DRY-RUN] 将镜像同步: chstock-macro-monitor -> /Users/chenhuizhang/.claude/skills/chstock-macro-monitor
+  [DRY-RUN] 将镜像同步: chstock-market-telegraphs -> /Users/chenhuizhang/.claude/skills/chstock-market-telegraphs
+  [DRY-RUN] 将镜像同步: chstock-us-inflation-fed -> /Users/chenhuizhang/.claude/skills/chstock-us-inflation-fed
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.claude/skills/chstock-us-inflation-fed/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: chstock-usmarket-report -> /Users/chenhuizhang/.claude/skills/chstock-usmarket-report
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.claude/skills/chstock-usmarket-report/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.claude/skills/chstock-usmarket-report/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.claude/skills/chstock-usmarket-report/scripts/_shared/yahoo_http
+  [DRY-RUN] 将镜像同步: notify_push -> /Users/chenhuizhang/.claude/skills/notify_push
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.claude/skills/notify_push/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: us-ai-semi-earnings -> /Users/chenhuizhang/.claude/skills/us-ai-semi-earnings
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.claude/skills/us-ai-semi-earnings/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.claude/skills/us-ai-semi-earnings/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.claude/skills/us-ai-semi-earnings/scripts/_shared/yahoo_http
+  [DRY-RUN] 将写入 manifest: /Users/chenhuizhang/.claude/skills/.skill-sync-manifest.json
+
+==================================================
+Target: codex -> /Users/chenhuizhang/.codex/skills
+==================================================
+  [DRY-RUN] 将确保目标目录存在: /Users/chenhuizhang/.codex/skills
+  [DRY-RUN] 将镜像同步: a-stock-analyzer -> /Users/chenhuizhang/.codex/skills/a-stock-analyzer
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.codex/skills/a-stock-analyzer/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.codex/skills/a-stock-analyzer/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: a-stock-daily-market-sense -> /Users/chenhuizhang/.codex/skills/a-stock-daily-market-sense
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.codex/skills/a-stock-daily-market-sense/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.codex/skills/a-stock-daily-market-sense/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: output_gate -> /Users/chenhuizhang/.codex/skills/a-stock-daily-market-sense/scripts/_shared/output_gate
+  [DRY-RUN] 将镜像同步: skill_runtime -> /Users/chenhuizhang/.codex/skills/a-stock-daily-market-sense/scripts/_shared/skill_runtime
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.codex/skills/a-stock-daily-market-sense/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: a-stock-earnings-forecast -> /Users/chenhuizhang/.codex/skills/a-stock-earnings-forecast
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.codex/skills/a-stock-earnings-forecast/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.codex/skills/a-stock-earnings-forecast/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: a-stock-pool-tracker -> /Users/chenhuizhang/.codex/skills/a-stock-pool-tracker
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.codex/skills/a-stock-pool-tracker/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.codex/skills/a-stock-pool-tracker/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.codex/skills/a-stock-pool-tracker/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: a-stock-quarterly-report -> /Users/chenhuizhang/.codex/skills/a-stock-quarterly-report
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.codex/skills/a-stock-quarterly-report/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.codex/skills/a-stock-quarterly-report/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-ai-eng-tracker -> /Users/chenhuizhang/.codex/skills/ch-ai-eng-tracker
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.codex/skills/ch-ai-eng-tracker/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.codex/skills/ch-ai-eng-tracker/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: ch-dc-credit-monitor -> /Users/chenhuizhang/.codex/skills/ch-dc-credit-monitor
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.codex/skills/ch-dc-credit-monitor/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.codex/skills/ch-dc-credit-monitor/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-gpu-compute-monitor -> /Users/chenhuizhang/.codex/skills/ch-gpu-compute-monitor
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.codex/skills/ch-gpu-compute-monitor/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.codex/skills/ch-gpu-compute-monitor/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-news-reporter -> /Users/chenhuizhang/.codex/skills/ch-news-reporter
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.codex/skills/ch-news-reporter/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.codex/skills/ch-news-reporter/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: output_gate -> /Users/chenhuizhang/.codex/skills/ch-news-reporter/scripts/_shared/output_gate
+  [DRY-RUN] 将镜像同步: skill_runtime -> /Users/chenhuizhang/.codex/skills/ch-news-reporter/scripts/_shared/skill_runtime
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.codex/skills/ch-news-reporter/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.codex/skills/ch-news-reporter/scripts/_shared/yahoo_http
+  [DRY-RUN] 将镜像同步: ch-proactive-agent -> /Users/chenhuizhang/.codex/skills/ch-proactive-agent
+  [DRY-RUN] 将镜像同步: ch-vault-chain-brief -> /Users/chenhuizhang/.codex/skills/ch-vault-chain-brief
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.codex/skills/ch-vault-chain-brief/scripts/_shared
+  [DRY-RUN] 将镜像同步: chstock-cninfo-announcement -> /Users/chenhuizhang/.codex/skills/chstock-cninfo-announcement
+  [DRY-RUN] 将镜像同步: chstock-interactive-qa -> /Users/chenhuizhang/.codex/skills/chstock-interactive-qa
+  [DRY-RUN] 将镜像同步: chstock-macro-monitor -> /Users/chenhuizhang/.codex/skills/chstock-macro-monitor
+  [DRY-RUN] 将镜像同步: chstock-market-telegraphs -> /Users/chenhuizhang/.codex/skills/chstock-market-telegraphs
+  [DRY-RUN] 将镜像同步: chstock-us-inflation-fed -> /Users/chenhuizhang/.codex/skills/chstock-us-inflation-fed
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.codex/skills/chstock-us-inflation-fed/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: chstock-usmarket-report -> /Users/chenhuizhang/.codex/skills/chstock-usmarket-report
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.codex/skills/chstock-usmarket-report/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.codex/skills/chstock-usmarket-report/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.codex/skills/chstock-usmarket-report/scripts/_shared/yahoo_http
+  [DRY-RUN] 将镜像同步: notify_push -> /Users/chenhuizhang/.codex/skills/notify_push
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.codex/skills/notify_push/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: us-ai-semi-earnings -> /Users/chenhuizhang/.codex/skills/us-ai-semi-earnings
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.codex/skills/us-ai-semi-earnings/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.codex/skills/us-ai-semi-earnings/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.codex/skills/us-ai-semi-earnings/scripts/_shared/yahoo_http
+  [DRY-RUN] 将写入 manifest: /Users/chenhuizhang/.codex/skills/.skill-sync-manifest.json
+
+==================================================
+Target: hermes -> /Users/chenhuizhang/.hermes/skills
+==================================================
+  [DRY-RUN] 将确保目标目录存在: /Users/chenhuizhang/.hermes/skills
+  [DRY-RUN] 将镜像同步: a-stock-analyzer -> /Users/chenhuizhang/.hermes/skills/a-stock-analyzer
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.hermes/skills/a-stock-analyzer/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.hermes/skills/a-stock-analyzer/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: a-stock-daily-market-sense -> /Users/chenhuizhang/.hermes/skills/a-stock-daily-market-sense
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.hermes/skills/a-stock-daily-market-sense/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.hermes/skills/a-stock-daily-market-sense/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: output_gate -> /Users/chenhuizhang/.hermes/skills/a-stock-daily-market-sense/scripts/_shared/output_gate
+  [DRY-RUN] 将镜像同步: skill_runtime -> /Users/chenhuizhang/.hermes/skills/a-stock-daily-market-sense/scripts/_shared/skill_runtime
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.hermes/skills/a-stock-daily-market-sense/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: a-stock-earnings-forecast -> /Users/chenhuizhang/.hermes/skills/a-stock-earnings-forecast
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.hermes/skills/a-stock-earnings-forecast/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.hermes/skills/a-stock-earnings-forecast/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: a-stock-pool-tracker -> /Users/chenhuizhang/.hermes/skills/a-stock-pool-tracker
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.hermes/skills/a-stock-pool-tracker/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.hermes/skills/a-stock-pool-tracker/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.hermes/skills/a-stock-pool-tracker/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: a-stock-quarterly-report -> /Users/chenhuizhang/.hermes/skills/a-stock-quarterly-report
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.hermes/skills/a-stock-quarterly-report/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.hermes/skills/a-stock-quarterly-report/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-ai-eng-tracker -> /Users/chenhuizhang/.hermes/skills/ch-ai-eng-tracker
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.hermes/skills/ch-ai-eng-tracker/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.hermes/skills/ch-ai-eng-tracker/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: ch-dc-credit-monitor -> /Users/chenhuizhang/.hermes/skills/ch-dc-credit-monitor
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.hermes/skills/ch-dc-credit-monitor/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.hermes/skills/ch-dc-credit-monitor/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-gpu-compute-monitor -> /Users/chenhuizhang/.hermes/skills/ch-gpu-compute-monitor
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.hermes/skills/ch-gpu-compute-monitor/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.hermes/skills/ch-gpu-compute-monitor/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-news-reporter -> /Users/chenhuizhang/.hermes/skills/ch-news-reporter
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.hermes/skills/ch-news-reporter/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.hermes/skills/ch-news-reporter/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: output_gate -> /Users/chenhuizhang/.hermes/skills/ch-news-reporter/scripts/_shared/output_gate
+  [DRY-RUN] 将镜像同步: skill_runtime -> /Users/chenhuizhang/.hermes/skills/ch-news-reporter/scripts/_shared/skill_runtime
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.hermes/skills/ch-news-reporter/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.hermes/skills/ch-news-reporter/scripts/_shared/yahoo_http
+  [DRY-RUN] 将镜像同步: ch-proactive-agent -> /Users/chenhuizhang/.hermes/skills/ch-proactive-agent
+  [DRY-RUN] 将镜像同步: ch-vault-chain-brief -> /Users/chenhuizhang/.hermes/skills/ch-vault-chain-brief
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.hermes/skills/ch-vault-chain-brief/scripts/_shared
+  [DRY-RUN] 将镜像同步: chstock-cninfo-announcement -> /Users/chenhuizhang/.hermes/skills/chstock-cninfo-announcement
+  [DRY-RUN] 将镜像同步: chstock-interactive-qa -> /Users/chenhuizhang/.hermes/skills/chstock-interactive-qa
+  [DRY-RUN] 将镜像同步: chstock-macro-monitor -> /Users/chenhuizhang/.hermes/skills/chstock-macro-monitor
+  [DRY-RUN] 将镜像同步: chstock-market-telegraphs -> /Users/chenhuizhang/.hermes/skills/chstock-market-telegraphs
+  [DRY-RUN] 将镜像同步: chstock-us-inflation-fed -> /Users/chenhuizhang/.hermes/skills/chstock-us-inflation-fed
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.hermes/skills/chstock-us-inflation-fed/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: chstock-usmarket-report -> /Users/chenhuizhang/.hermes/skills/chstock-usmarket-report
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.hermes/skills/chstock-usmarket-report/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.hermes/skills/chstock-usmarket-report/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.hermes/skills/chstock-usmarket-report/scripts/_shared/yahoo_http
+  [DRY-RUN] 将镜像同步: notify_push -> /Users/chenhuizhang/.hermes/skills/notify_push
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.hermes/skills/notify_push/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: us-ai-semi-earnings -> /Users/chenhuizhang/.hermes/skills/us-ai-semi-earnings
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.hermes/skills/us-ai-semi-earnings/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.hermes/skills/us-ai-semi-earnings/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.hermes/skills/us-ai-semi-earnings/scripts/_shared/yahoo_http
+  [DRY-RUN] 将写入 manifest: /Users/chenhuizhang/.hermes/skills/.skill-sync-manifest.json
+
+==================================================
+Target: openclaw -> /Users/chenhuizhang/.openclaw/skills
+==================================================
+  [DRY-RUN] 将确保目标目录存在: /Users/chenhuizhang/.openclaw/skills
+  [DRY-RUN] 将镜像同步: a-stock-analyzer -> /Users/chenhuizhang/.openclaw/skills/a-stock-analyzer
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.openclaw/skills/a-stock-analyzer/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.openclaw/skills/a-stock-analyzer/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: a-stock-daily-market-sense -> /Users/chenhuizhang/.openclaw/skills/a-stock-daily-market-sense
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.openclaw/skills/a-stock-daily-market-sense/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.openclaw/skills/a-stock-daily-market-sense/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: output_gate -> /Users/chenhuizhang/.openclaw/skills/a-stock-daily-market-sense/scripts/_shared/output_gate
+  [DRY-RUN] 将镜像同步: skill_runtime -> /Users/chenhuizhang/.openclaw/skills/a-stock-daily-market-sense/scripts/_shared/skill_runtime
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.openclaw/skills/a-stock-daily-market-sense/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: a-stock-earnings-forecast -> /Users/chenhuizhang/.openclaw/skills/a-stock-earnings-forecast
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.openclaw/skills/a-stock-earnings-forecast/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.openclaw/skills/a-stock-earnings-forecast/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: a-stock-pool-tracker -> /Users/chenhuizhang/.openclaw/skills/a-stock-pool-tracker
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.openclaw/skills/a-stock-pool-tracker/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.openclaw/skills/a-stock-pool-tracker/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.openclaw/skills/a-stock-pool-tracker/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: a-stock-quarterly-report -> /Users/chenhuizhang/.openclaw/skills/a-stock-quarterly-report
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.openclaw/skills/a-stock-quarterly-report/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.openclaw/skills/a-stock-quarterly-report/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-ai-eng-tracker -> /Users/chenhuizhang/.openclaw/skills/ch-ai-eng-tracker
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.openclaw/skills/ch-ai-eng-tracker/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.openclaw/skills/ch-ai-eng-tracker/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: ch-dc-credit-monitor -> /Users/chenhuizhang/.openclaw/skills/ch-dc-credit-monitor
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.openclaw/skills/ch-dc-credit-monitor/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.openclaw/skills/ch-dc-credit-monitor/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-gpu-compute-monitor -> /Users/chenhuizhang/.openclaw/skills/ch-gpu-compute-monitor
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.openclaw/skills/ch-gpu-compute-monitor/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.openclaw/skills/ch-gpu-compute-monitor/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-news-reporter -> /Users/chenhuizhang/.openclaw/skills/ch-news-reporter
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.openclaw/skills/ch-news-reporter/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.openclaw/skills/ch-news-reporter/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: output_gate -> /Users/chenhuizhang/.openclaw/skills/ch-news-reporter/scripts/_shared/output_gate
+  [DRY-RUN] 将镜像同步: skill_runtime -> /Users/chenhuizhang/.openclaw/skills/ch-news-reporter/scripts/_shared/skill_runtime
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.openclaw/skills/ch-news-reporter/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.openclaw/skills/ch-news-reporter/scripts/_shared/yahoo_http
+  [DRY-RUN] 将镜像同步: ch-proactive-agent -> /Users/chenhuizhang/.openclaw/skills/ch-proactive-agent
+  [DRY-RUN] 将镜像同步: ch-vault-chain-brief -> /Users/chenhuizhang/.openclaw/skills/ch-vault-chain-brief
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.openclaw/skills/ch-vault-chain-brief/scripts/_shared
+  [DRY-RUN] 将镜像同步: chstock-cninfo-announcement -> /Users/chenhuizhang/.openclaw/skills/chstock-cninfo-announcement
+  [DRY-RUN] 将镜像同步: chstock-interactive-qa -> /Users/chenhuizhang/.openclaw/skills/chstock-interactive-qa
+  [DRY-RUN] 将镜像同步: chstock-macro-monitor -> /Users/chenhuizhang/.openclaw/skills/chstock-macro-monitor
+  [DRY-RUN] 将镜像同步: chstock-market-telegraphs -> /Users/chenhuizhang/.openclaw/skills/chstock-market-telegraphs
+  [DRY-RUN] 将镜像同步: chstock-us-inflation-fed -> /Users/chenhuizhang/.openclaw/skills/chstock-us-inflation-fed
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.openclaw/skills/chstock-us-inflation-fed/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: chstock-usmarket-report -> /Users/chenhuizhang/.openclaw/skills/chstock-usmarket-report
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.openclaw/skills/chstock-usmarket-report/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.openclaw/skills/chstock-usmarket-report/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.openclaw/skills/chstock-usmarket-report/scripts/_shared/yahoo_http
+  [DRY-RUN] 将镜像同步: notify_push -> /Users/chenhuizhang/.openclaw/skills/notify_push
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.openclaw/skills/notify_push/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: us-ai-semi-earnings -> /Users/chenhuizhang/.openclaw/skills/us-ai-semi-earnings
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.openclaw/skills/us-ai-semi-earnings/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.openclaw/skills/us-ai-semi-earnings/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.openclaw/skills/us-ai-semi-earnings/scripts/_shared/yahoo_http
+  [DRY-RUN] 将写入 manifest: /Users/chenhuizhang/.openclaw/skills/.skill-sync-manifest.json
+
+==================================================
+Target: workbuddy -> /Users/chenhuizhang/.workbuddy/skills
+==================================================
+  [DRY-RUN] 将确保目标目录存在: /Users/chenhuizhang/.workbuddy/skills
+  [DRY-RUN] 将镜像同步: a-stock-analyzer -> /Users/chenhuizhang/.workbuddy/skills/a-stock-analyzer
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.workbuddy/skills/a-stock-analyzer/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.workbuddy/skills/a-stock-analyzer/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: a-stock-daily-market-sense -> /Users/chenhuizhang/.workbuddy/skills/a-stock-daily-market-sense
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.workbuddy/skills/a-stock-daily-market-sense/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.workbuddy/skills/a-stock-daily-market-sense/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: output_gate -> /Users/chenhuizhang/.workbuddy/skills/a-stock-daily-market-sense/scripts/_shared/output_gate
+  [DRY-RUN] 将镜像同步: skill_runtime -> /Users/chenhuizhang/.workbuddy/skills/a-stock-daily-market-sense/scripts/_shared/skill_runtime
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.workbuddy/skills/a-stock-daily-market-sense/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: a-stock-earnings-forecast -> /Users/chenhuizhang/.workbuddy/skills/a-stock-earnings-forecast
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.workbuddy/skills/a-stock-earnings-forecast/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.workbuddy/skills/a-stock-earnings-forecast/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: a-stock-pool-tracker -> /Users/chenhuizhang/.workbuddy/skills/a-stock-pool-tracker
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.workbuddy/skills/a-stock-pool-tracker/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.workbuddy/skills/a-stock-pool-tracker/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.workbuddy/skills/a-stock-pool-tracker/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: a-stock-quarterly-report -> /Users/chenhuizhang/.workbuddy/skills/a-stock-quarterly-report
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.workbuddy/skills/a-stock-quarterly-report/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.workbuddy/skills/a-stock-quarterly-report/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-ai-eng-tracker -> /Users/chenhuizhang/.workbuddy/skills/ch-ai-eng-tracker
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.workbuddy/skills/ch-ai-eng-tracker/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.workbuddy/skills/ch-ai-eng-tracker/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: ch-dc-credit-monitor -> /Users/chenhuizhang/.workbuddy/skills/ch-dc-credit-monitor
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.workbuddy/skills/ch-dc-credit-monitor/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.workbuddy/skills/ch-dc-credit-monitor/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-gpu-compute-monitor -> /Users/chenhuizhang/.workbuddy/skills/ch-gpu-compute-monitor
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.workbuddy/skills/ch-gpu-compute-monitor/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.workbuddy/skills/ch-gpu-compute-monitor/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-news-reporter -> /Users/chenhuizhang/.workbuddy/skills/ch-news-reporter
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.workbuddy/skills/ch-news-reporter/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.workbuddy/skills/ch-news-reporter/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: output_gate -> /Users/chenhuizhang/.workbuddy/skills/ch-news-reporter/scripts/_shared/output_gate
+  [DRY-RUN] 将镜像同步: skill_runtime -> /Users/chenhuizhang/.workbuddy/skills/ch-news-reporter/scripts/_shared/skill_runtime
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.workbuddy/skills/ch-news-reporter/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.workbuddy/skills/ch-news-reporter/scripts/_shared/yahoo_http
+  [DRY-RUN] 将镜像同步: ch-proactive-agent -> /Users/chenhuizhang/.workbuddy/skills/ch-proactive-agent
+  [DRY-RUN] 将镜像同步: ch-vault-chain-brief -> /Users/chenhuizhang/.workbuddy/skills/ch-vault-chain-brief
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.workbuddy/skills/ch-vault-chain-brief/scripts/_shared
+  [DRY-RUN] 将镜像同步: chstock-cninfo-announcement -> /Users/chenhuizhang/.workbuddy/skills/chstock-cninfo-announcement
+  [DRY-RUN] 将镜像同步: chstock-interactive-qa -> /Users/chenhuizhang/.workbuddy/skills/chstock-interactive-qa
+  [DRY-RUN] 将镜像同步: chstock-macro-monitor -> /Users/chenhuizhang/.workbuddy/skills/chstock-macro-monitor
+  [DRY-RUN] 将镜像同步: chstock-market-telegraphs -> /Users/chenhuizhang/.workbuddy/skills/chstock-market-telegraphs
+  [DRY-RUN] 将镜像同步: chstock-us-inflation-fed -> /Users/chenhuizhang/.workbuddy/skills/chstock-us-inflation-fed
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.workbuddy/skills/chstock-us-inflation-fed/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: chstock-usmarket-report -> /Users/chenhuizhang/.workbuddy/skills/chstock-usmarket-report
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.workbuddy/skills/chstock-usmarket-report/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.workbuddy/skills/chstock-usmarket-report/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.workbuddy/skills/chstock-usmarket-report/scripts/_shared/yahoo_http
+  [DRY-RUN] 将镜像同步: notify_push -> /Users/chenhuizhang/.workbuddy/skills/notify_push
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.workbuddy/skills/notify_push/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: us-ai-semi-earnings -> /Users/chenhuizhang/.workbuddy/skills/us-ai-semi-earnings
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.workbuddy/skills/us-ai-semi-earnings/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.workbuddy/skills/us-ai-semi-earnings/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.workbuddy/skills/us-ai-semi-earnings/scripts/_shared/yahoo_http
+  [DRY-RUN] 将写入 manifest: /Users/chenhuizhang/.workbuddy/skills/.skill-sync-manifest.json
+
+==================================================
+Target: zcode -> /Users/chenhuizhang/.zcode/skills
+==================================================
+  [DRY-RUN] 将确保目标目录存在: /Users/chenhuizhang/.zcode/skills
+  [DRY-RUN] 将镜像同步: a-stock-analyzer -> /Users/chenhuizhang/.zcode/skills/a-stock-analyzer
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.zcode/skills/a-stock-analyzer/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.zcode/skills/a-stock-analyzer/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: a-stock-daily-market-sense -> /Users/chenhuizhang/.zcode/skills/a-stock-daily-market-sense
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.zcode/skills/a-stock-daily-market-sense/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.zcode/skills/a-stock-daily-market-sense/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: output_gate -> /Users/chenhuizhang/.zcode/skills/a-stock-daily-market-sense/scripts/_shared/output_gate
+  [DRY-RUN] 将镜像同步: skill_runtime -> /Users/chenhuizhang/.zcode/skills/a-stock-daily-market-sense/scripts/_shared/skill_runtime
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.zcode/skills/a-stock-daily-market-sense/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: a-stock-earnings-forecast -> /Users/chenhuizhang/.zcode/skills/a-stock-earnings-forecast
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.zcode/skills/a-stock-earnings-forecast/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.zcode/skills/a-stock-earnings-forecast/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: a-stock-pool-tracker -> /Users/chenhuizhang/.zcode/skills/a-stock-pool-tracker
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.zcode/skills/a-stock-pool-tracker/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.zcode/skills/a-stock-pool-tracker/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.zcode/skills/a-stock-pool-tracker/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: a-stock-quarterly-report -> /Users/chenhuizhang/.zcode/skills/a-stock-quarterly-report
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.zcode/skills/a-stock-quarterly-report/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.zcode/skills/a-stock-quarterly-report/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-ai-eng-tracker -> /Users/chenhuizhang/.zcode/skills/ch-ai-eng-tracker
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.zcode/skills/ch-ai-eng-tracker/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.zcode/skills/ch-ai-eng-tracker/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: ch-dc-credit-monitor -> /Users/chenhuizhang/.zcode/skills/ch-dc-credit-monitor
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.zcode/skills/ch-dc-credit-monitor/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.zcode/skills/ch-dc-credit-monitor/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-gpu-compute-monitor -> /Users/chenhuizhang/.zcode/skills/ch-gpu-compute-monitor
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.zcode/skills/ch-gpu-compute-monitor/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.zcode/skills/ch-gpu-compute-monitor/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: ch-news-reporter -> /Users/chenhuizhang/.zcode/skills/ch-news-reporter
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.zcode/skills/ch-news-reporter/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.zcode/skills/ch-news-reporter/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: output_gate -> /Users/chenhuizhang/.zcode/skills/ch-news-reporter/scripts/_shared/output_gate
+  [DRY-RUN] 将镜像同步: skill_runtime -> /Users/chenhuizhang/.zcode/skills/ch-news-reporter/scripts/_shared/skill_runtime
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.zcode/skills/ch-news-reporter/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.zcode/skills/ch-news-reporter/scripts/_shared/yahoo_http
+  [DRY-RUN] 将镜像同步: ch-proactive-agent -> /Users/chenhuizhang/.zcode/skills/ch-proactive-agent
+  [DRY-RUN] 将镜像同步: ch-vault-chain-brief -> /Users/chenhuizhang/.zcode/skills/ch-vault-chain-brief
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.zcode/skills/ch-vault-chain-brief/scripts/_shared
+  [DRY-RUN] 将镜像同步: chstock-cninfo-announcement -> /Users/chenhuizhang/.zcode/skills/chstock-cninfo-announcement
+  [DRY-RUN] 将镜像同步: chstock-interactive-qa -> /Users/chenhuizhang/.zcode/skills/chstock-interactive-qa
+  [DRY-RUN] 将镜像同步: chstock-macro-monitor -> /Users/chenhuizhang/.zcode/skills/chstock-macro-monitor
+  [DRY-RUN] 将镜像同步: chstock-market-telegraphs -> /Users/chenhuizhang/.zcode/skills/chstock-market-telegraphs
+  [DRY-RUN] 将镜像同步: chstock-us-inflation-fed -> /Users/chenhuizhang/.zcode/skills/chstock-us-inflation-fed
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.zcode/skills/chstock-us-inflation-fed/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: chstock-usmarket-report -> /Users/chenhuizhang/.zcode/skills/chstock-usmarket-report
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.zcode/skills/chstock-usmarket-report/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: web_search -> /Users/chenhuizhang/.zcode/skills/chstock-usmarket-report/scripts/_shared/web_search
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.zcode/skills/chstock-usmarket-report/scripts/_shared/yahoo_http
+  [DRY-RUN] 将镜像同步: notify_push -> /Users/chenhuizhang/.zcode/skills/notify_push
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.zcode/skills/notify_push/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: us-ai-semi-earnings -> /Users/chenhuizhang/.zcode/skills/us-ai-semi-earnings
+  [DRY-RUN] 将镜像同步: data -> /Users/chenhuizhang/.zcode/skills/us-ai-semi-earnings/scripts/_shared
+  [DRY-RUN] 将镜像同步: html_report -> /Users/chenhuizhang/.zcode/skills/us-ai-semi-earnings/scripts/_shared/html_report
+  [DRY-RUN] 将镜像同步: yahoo_http -> /Users/chenhuizhang/.zcode/skills/us-ai-semi-earnings/scripts/_shared/yahoo_http
+  [DRY-RUN] 将写入 manifest: /Users/chenhuizhang/.zcode/skills/.skill-sync-manifest.json

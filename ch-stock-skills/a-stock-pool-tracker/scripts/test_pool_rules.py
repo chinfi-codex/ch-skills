@@ -280,6 +280,25 @@ def test_store_roundtrip(tmp_path, monkeypatch):
     pool_store.update_member("600001.SH", "2026-10-22", status="removed", removed_date="2026-10-23")
     assert pool_store.open_member("600001.SH") is None
     assert not pool_store.theme_context("2026-10-23")["available"]
+
+    from db_core import get_connection
+    with get_connection() as conn:
+        conn.cursor().execute("CREATE TABLE theme_registry (theme_id TEXT PRIMARY KEY, name TEXT, aliases TEXT)")
+        conn.cursor().execute("CREATE TABLE theme_daily_state (theme_id TEXT, trade_date TEXT, raw_theme_name TEXT, "
+                              "stars INTEGER, state TEXT, state_prev TEXT, position TEXT, crowding TEXT, members_sample TEXT)")
+        conn.cursor().execute("CREATE TABLE stock_trade_cal (cal_date TEXT, is_open INTEGER)")
+        conn.cursor().execute("INSERT INTO theme_registry VALUES ('TH-A','主题A','[]'),('TH-B','主题B','[]')")
+        conn.cursor().execute("INSERT INTO theme_daily_state VALUES "
+                              "('TH-A','2026-10-20','A',1,'退潮','退潮',NULL,NULL,'[]'),"
+                              "('TH-A','2026-10-22','A',3,'主线确认','低位启动',NULL,NULL,'[]'),"
+                              "('TH-B','2026-10-20','B',1,'退潮','退潮',NULL,NULL,'[]')")
+        conn.cursor().execute("INSERT INTO stock_trade_cal VALUES ('2026-10-20',1),('2026-10-21',1),"
+                              "('2026-10-22',1),('2026-10-23',1)")
+    themes = {t["theme_id"]: t for t in pool_store.theme_context("2026-10-23")["themes"]}
+    assert themes["TH-A"]["asof"] == "2026-10-22" and themes["TH-A"]["stale_days"] == 1
+    assert themes["TH-A"]["state"] == "主线确认" and themes["TH-A"]["usable"]
+    assert themes["TH-B"]["asof"] == "2026-10-20" and themes["TH-B"]["stale_days"] == 3
+    assert not themes["TH-B"]["usable"]
     sys.modules.pop("pool_store", None)
     sys.modules.pop("db_core", None)
     os.environ.pop("ALPHA_SQLITE_DIR", None)
@@ -327,6 +346,14 @@ def test_track_member_end_to_end(tmp_path, monkeypatch):
     pool_track.track_member(pool_store.open_member("600001.SH"), asof, RULES, True, {})  # 重跑幂等
     kinds = [e["kind"] for e in pool_store.events("600001.SH")]
     assert kinds == ["entry", "signal"]
+    audited = pool_store.list_signals(asof, "600001.SH", member["entry_date"])
+    assert len(audited) == 1 and audited[0]["recommendation_status"] == "pending"
+    pool_store.review_signal("600001.SH", asof, "pullback", "待确认", "watch", "测试裁决",
+                             member["entry_date"], "limit_price")
+    pool_track.track_member(pool_store.open_member("600001.SH"), asof, RULES, True, {})
+    audited = pool_store.list_signals(asof, "600001.SH", member["entry_date"])
+    assert len(audited) == 1 and audited[0]["recommendation_status"] == "watch"
+    assert audited[0]["review_reason"] == "测试裁决"
 
     # 次日跌破涨停日最低价 → 自动移除
     bars.append(dict(trade_date=_day(30), open=11.0, high=11.0, low=9.9, close=10.0, pre_close=11.3,

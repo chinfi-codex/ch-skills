@@ -1,0 +1,61 @@
+{
+  "schema_version": "us-inflation-fed/nowcast/1.0",
+  "collected_at": "2026-11-20T08:19:21+00:00",
+  "source": "https://www.clevelandfed.org/indicators-and-data/inflation-nowcasting",
+  "status": "OK",
+  "error": null,
+  "monthly": {
+    "2026-11": {
+      "month": "2026-11",
+      "status": "nowcast",
+      "updated": "11/19",
+      "cpi": {
+        "mom": 0.07,
+        "yoy": 3.86
+      },
+      "core_cpi": {
+        "mom": 0.21,
+        "yoy": 2.87
+      },
+      "pce": {
+        "mom": 0.17,
+        "yoy": 3.78
+      },
+      "core_pce": {
+        "mom": 0.26,
+        "yoy": 3.32
+      }
+    },
+    "2026-10": {
+      "month": "2026-10",
+      "status": "nowcast",
+      "updated": "11/19",
+      "pce": {
+        "mom": 0.31,
+        "yoy": 3.81
+      },
+      "core_pce": {
+        "mom": 0.27,
+        "yoy": 3.21
+      }
+    }
+  },
+  "quarterly": [
+    {
+      "quarter": "2026:Q4",
+      "updated": "11/19",
+      "cpi": {
+        "annualized": 4.28
+      },
+      "core_cpi": {
+        "annualized": 3.4
+      },
+      "pce": {
+        "annualized": 3.87
+      },
+      "core_pce": {
+        "annualized": 3.38
+      }
+    }
+  ]
+}

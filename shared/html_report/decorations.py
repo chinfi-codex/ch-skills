@@ -29,9 +29,34 @@ the cards and offers the expand-all toggle).
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from typing import Optional, Sequence, Tuple
+
+from .safe_json import safe_json_for_script
+
+
+def _js_regex_source(pattern: str) -> str:
+    """Escape HTML-sensitive code points while preserving regex backslashes."""
+    output = []
+    escaped = False
+    for character in pattern:
+        if character == "\\":
+            output.append(character)
+            escaped = not escaped
+            continue
+        replacements = {
+            "<": "\\u003c",
+            ">": "\\u003e",
+            "/": "\\u002f",
+            "\u2028": "\\u2028",
+            "\u2029": "\\u2029",
+        }
+        if character in replacements and (character != "/" or not escaped):
+            output.append(replacements[character])
+        else:
+            output.append(character)
+        escaped = False
+    return "".join(output)
 
 
 @dataclass
@@ -49,7 +74,7 @@ class PillDecoration:
     @property
     def js(self) -> str:
         rules_js = ",\n    ".join(
-            f"{{ re: new RegExp({json.dumps(pat, ensure_ascii=False)}), cls: {json.dumps(cls)} }}"
+            f"{{ re: new RegExp({safe_json_for_script(pat)}), cls: {safe_json_for_script(cls)} }}"
             for pat, cls in self.rules
         )
         return (
@@ -162,14 +187,14 @@ class HeroDecoration:
 
     @property
     def js(self) -> str:
-        collect = "[" + ", ".join(json.dumps(t.upper()) for t in self.collect_tags) + "]"
+        collect = "[" + ", ".join(safe_json_for_script(t.upper()) for t in self.collect_tags) + "]"
         numbered = (
             r"    if (txt && /^[^\dA-Za-z一-鿿]*\d+\./.test(txt)) break;"
             if self.stop_at_numbered
             else ""
         )
         keyword = (
-            f"    h = h.replace(/({self.keyword_pattern})/g, '<span class=\"kw\">$1</span>');"
+                f"    h = h.replace(/({_js_regex_source(self.keyword_pattern)})/g, '<span class=\"kw\">$1</span>');"
             if self.keyword_pattern
             else ""
         )
@@ -180,12 +205,12 @@ class HeroDecoration:
         else:
             raise ValueError(f"unknown stop_mode {self.stop_mode!r}; use 'section' or 'any_heading'")
         return (
-            _HERO_TEMPLATE.replace("__PREFIX__", json.dumps(self.heading_prefix, ensure_ascii=False))
+            _HERO_TEMPLATE.replace("__PREFIX__", safe_json_for_script(self.heading_prefix))
             .replace("__COLLECT__", collect)
             .replace("__MAX__", "null" if self.max_blocks is None else str(int(self.max_blocks)))
             .replace("__STOPLEVEL__", stoplevel)
             .replace("__NUMBERED_BLOCK__", numbered)
-            .replace("__UNITS__", self.number_units)
+            .replace("__UNITS__", _js_regex_source(self.number_units))
             .replace("__KEYWORD_BLOCK__", keyword)
         )
 
@@ -279,7 +304,7 @@ class CollapsibleUpdatesDecoration:
     @property
     def js(self) -> str:
         return _UPDATES_TEMPLATE.replace(
-            "__PATTERN__", json.dumps(self.heading_pattern, ensure_ascii=False)
+            "__PATTERN__", safe_json_for_script(self.heading_pattern)
         ).replace("__OPEN__", str(int(self.open_latest)))
 
     @property
@@ -502,7 +527,7 @@ class TimelineDecoration:
     @property
     def js(self) -> str:
         return _TIMELINE_TEMPLATE.replace(
-            "__CLH__", json.dumps(self.changelog_heading, ensure_ascii=False)
+            "__CLH__", safe_json_for_script(self.changelog_heading)
         )
 
     @property

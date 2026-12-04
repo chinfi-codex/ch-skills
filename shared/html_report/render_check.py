@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import time
@@ -113,6 +114,16 @@ def check_static(target: str) -> Dict[str, Any]:
     }
 
 
+def _browser_launch_options() -> Dict[str, str]:
+    configured = os.environ.get("HTML_REPORT_CHROME_PATH")
+    if configured:
+        return {"executable_path": str(Path(configured).expanduser())}
+    mac_chrome = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+    if mac_chrome.exists():
+        return {"executable_path": str(mac_chrome)}
+    return {}
+
+
 def check_browser(target: str, timeout_ms: int) -> Dict[str, Any]:
     try:
         from playwright.sync_api import sync_playwright  # imported lazily: only this path needs it
@@ -129,7 +140,7 @@ def check_browser(target: str, timeout_ms: int) -> Dict[str, Any]:
     http_errors: List[str] = []
 
     with sync_playwright() as pw:
-        browser = pw.chromium.launch()
+        browser = pw.chromium.launch(**_browser_launch_options())
         page = browser.new_page()
         page.on("console", lambda msg: (
             console_errors.append(msg.text)
@@ -156,7 +167,9 @@ def check_browser(target: str, timeout_ms: int) -> Dict[str, Any]:
         status_error: Optional[str] = None
         try:
             page.wait_for_function(
-                "() => document.documentElement.hasAttribute('data-render-status')",
+                "() => (document.documentElement.hasAttribute('data-render-status') || "
+                "Boolean(document.getElementById('component-report'))) && "
+                "document.documentElement.getAttribute('data-component-lazy-state') !== 'pending'",
                 timeout=timeout_ms,
             )
         except Exception:
@@ -173,6 +186,10 @@ def check_browser(target: str, timeout_ms: int) -> Dict[str, Any]:
             "() => { const el = document.getElementById('render-report');"
             " if (!el) return null; try { return JSON.parse(el.textContent); } catch (e) { return null; } }"
         )
+        section_manifest = page.evaluate(
+            "() => { const el = document.getElementById('render-manifest');"
+            " if (!el) return null; try { return JSON.parse(el.textContent); } catch (e) { return null; } }"
+        )
         dom_sections: Dict[str, bool] = page.evaluate(
             "() => { const el = document.getElementById('render-manifest');"
             " if (!el) return {}; let m; try { m = JSON.parse(el.textContent); } catch (e) { return {}; }"
@@ -180,16 +197,68 @@ def check_browser(target: str, timeout_ms: int) -> Dict[str, Any]:
             " (m.sections || []).forEach(k => { out[k] = Boolean(document.querySelector('[data-sec=\"' + k + '\"]')); });"
             " return out; }"
         )
+        component_manifest = page.evaluate(
+            "() => { const el = document.getElementById('component-manifest');"
+            " if (!el) return null; try { return JSON.parse(el.textContent); } catch (e) { return null; } }"
+        )
+        component_audit = page.evaluate(
+            "() => { const el = document.getElementById('component-report');"
+            " if (!el) return null; try { return JSON.parse(el.textContent); } catch (e) { return null; } }"
+        )
+        component_dom: Dict[str, int] = page.evaluate(
+            "() => { const out = {}; document.querySelectorAll('[data-component-id]').forEach(el => {"
+            " const id = el.dataset.componentId; out[id] = (out[id] || 0) + 1; }); return out; }"
+        )
+        component_overlay_dom: Dict[str, int] = page.evaluate(
+            "() => { const out = {}; document.querySelectorAll('[data-overlay-id]').forEach(el => {"
+            " const id = el.dataset.overlayId; out[id] = (out[id] || 0) + 1; }); return out; }"
+        )
         elapsed_ms = int((time.time() - started) * 1000)
         browser.close()
 
     problems: List[Dict[str, Any]] = []
     if status_error:
         problems.append({"scope": "attestation", "message": status_error})
-    if report is None and not status_error:
-        problems.append({"scope": "attestation", "message": "render-report block is missing or unparseable"})
+    if report is None and section_manifest is not None:
+        problems.append({"scope": "attestation", "message": "render-manifest exists but finalizer did not produce render-report"})
+    if report is None and component_audit is None and section_manifest is None:
+        problems.append({"scope": "attestation", "message": "render-report and component-report blocks are missing or unparseable"})
     if report:
         problems.extend(report.get("problems") or [])
+        if report.get("status") != "ok" and not report.get("problems"):
+            problems.append({"scope": "attestation", "message": "render-report status is not ok"})
+    if component_manifest and component_audit is None:
+        problems.append({"scope": "component-attestation", "message": "component runtime did not produce component-report"})
+    if component_audit:
+        problems.extend(component_audit.get("problems") or [])
+        if component_audit.get("status") != "ok" and not component_audit.get("problems"):
+            problems.append({"scope": "component-attestation", "message": "component-report status is not ok"})
+    if report and component_manifest and report.get("build_id") != component_manifest.get("build_id"):
+        problems.append({
+            "scope": "build",
+            "message": "render-manifest and component-manifest build IDs do not match",
+        })
+    for spec in (component_manifest or {}).get("components") or []:
+        component_id = str(spec.get("id") or "")
+        count = component_dom.get(component_id, 0)
+        if spec.get("kind") == "decoration":
+            if spec.get("count") == "one" and (spec.get("required") or count > 0) and count != 1:
+                problems.append({
+                    "scope": f"component:{component_id}",
+                    "message": f"expected one decoration runtime root, found {count}",
+                })
+        elif count != 1:
+            problems.append({
+                "scope": f"component:{component_id}",
+                "message": f"expected one live DOM root, found {count}",
+            })
+    for relation in (component_manifest or {}).get("composed") or []:
+        overlay_id = str(relation.get("overlay") or "")
+        if component_overlay_dom.get(overlay_id, 0) < 1:
+            problems.append({
+                "scope": f"component:{overlay_id}",
+                "message": f"overlay has no live mark inside host {relation.get('host')}",
+            })
     # Verified independently of the page's own finalizer, so a tampered or
     # partially-executed runtime cannot vouch for itself.
     for key, present in (dom_sections or {}).items():
@@ -204,13 +273,24 @@ def check_browser(target: str, timeout_ms: int) -> Dict[str, Any]:
     for message in http_errors:
         problems.append({"scope": "response", "message": message})
 
+    detail = dict((report or {}).get("detail") or {})
+    if component_audit:
+        detail["components"] = component_audit.get("components") or {}
+        detail["lazy"] = component_audit.get("lazy") or {}
+    elif component_manifest:
+        detail["components"] = {}
+
     return {
         "mode": "browser",
         "status": "error" if problems else "ok",
-        "contract_version": (report or {}).get("contract_version"),
-        "build_id": (report or {}).get("build_id"),
+        "contract_version": (report or {}).get("contract_version") or (
+            None if section_manifest is not None else (component_manifest or {}).get("plan_version")
+        ),
+        "build_id": (report or {}).get("build_id") or (
+            None if section_manifest is not None else (component_manifest or {}).get("build_id")
+        ),
         "problems": problems,
-        "detail": (report or {}).get("detail") or {},
+        "detail": detail,
         "console_errors": console_errors,
         "http_errors": http_errors,
         "load_ms": elapsed_ms,

@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "bls_api": "https://api.bls.gov/publicAPI/v1/timeseries/data/",
+  "fred_csv": "https://fred.stlouisfed.org/graph/fredgraph.csv",
+  "cleveland_nowcast": "https://www.clevelandfed.org/indicators-and-data/inflation-nowcasting",
+  "fed_feeds": {
+    "speeches": "https://www.federalreserve.gov/feeds/speeches.xml",
+    "monetary": "https://www.federalreserve.gov/feeds/press_monetary.xml"
+  },
+  "regional_speech_indexes": [
+    {
+      "name": "New York Fed",
+      "url": "https://www.newyorkfed.org/newsevents/speeches/index.html",
+      "link_pattern": "/newsevents/speeches/\\d{4}/[A-Za-z0-9_-]+"
+    },
+    {
+      "name": "Richmond Fed",
+      "url": "https://www.richmondfed.org/press_room/speeches",
+      "link_pattern": "/press_room/speeches/[A-Za-z0-9_/-]+"
+    },
+    {
+      "name": "Cleveland Fed",
+      "url": "https://www.clevelandfed.org/collections/speeches",
+      "link_pattern": "/collections/speeches/[A-Za-z0-9_/-]+"
+    },
+    {
+      "name": "St Louis Fed",
+      "url": "https://www.stlouisfed.org/from-the-president/speeches-and-presentations",
+      "link_pattern": "/from-the-president/speeches-and-presentations/[A-Za-z0-9_/-]+"
+    }
+  ],
+  "polymarket_events": "https://gamma-api.polymarket.com/events?closed=false&tag_slug=fed&limit=50&order=volume24hr&ascending=false",
+  "kalshi_api": "https://api.elections.kalshi.com/trade-api/v2",
+  "kalshi_series": ["KXFEDDECISION", "KXFED", "KXFEDDISSENT"],
+  "policy_keywords": [
+    "inflation", "price stability", "price pressures", "2 percent", "monetary policy", "federal funds",
+    "policy rate", "target range", "interest rate", "restrictive", "disinflation",
+    "employment", "labor market", "PCE", "CPI"
+  ]
+}

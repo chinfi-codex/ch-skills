@@ -1,0 +1,75 @@
+At the New York Fed, our mission is to make the U.S. economy stronger and the financial system more stable for all segments of society. We do this by executing monetary policy, providing financial services, supervising banks and conducting research and providing expertise on issues that impact the nation and communities we serve.
+
+The Teller Window is a publication featuring expert knowledge and insight from the New York Fed, including thoughts and perspectives from senior leaders.
+
+Do you have a request for information and records? Learn how to submit it.
+
+Learn about the history of the New York Fed and central banking in the United States through articles, speeches, photos and video.
+
+As part of our core mission, we supervise and regulate financial institutions in the Second District. Our primary objective is to maintain a safe and competitive U.S. and global banking system.
+
+The Governance & Culture Reform hub is designed to foster discussion about corporate governance and the reform of culture and behavior in the financial services industry.
+
+Need to file a report with the New York Fed? Here are all of the forms, instructions and other information related to regulatory and statistical reporting in one spot.
+
+The New York Fed works to protect consumers as well as provides information and resources on how to avoid and report specific scams.
+
+The Federal Reserve Bank of New York works to promote sound and well-functioning financial systems and markets through its provision of industry and payment services, advancement of infrastructure reform in key markets and training and educational support to international institutions.
+
+The New York Innovation Center bridges the worlds of finance, technology, and innovation and generates insights into high-value central bank-related opportunities.
+
+The growing role of nonbank financial institutions, or NBFIs, in U.S. financial markets is a transformational trend with implications for monetary policy and financial stability.
+
+The New York Fed offers the Central Banking Seminar and several specialized courses for central bankers and financial supervisors.
+
+The Governance & Culture Reform hub is designed to foster discussion about corporate governance and the reform of culture and behavior in the financial services industry.
+
+Good morning. I’m pleased to see so many of you here in person and virtually, for our third annual FX Market Structure Conference. This event brings together many distinguished experts from global financial markets. Today’s agenda is intended to encourage dialogue around important themes in the foreign exchange (FX) market landscape. I am very much looking forward to our discussions.
+
+Before I begin, I would like to express my sincere gratitude to our organizing committee and to the many contributors across the New York Fed who have helped with this event. Let me also offer the usual disclaimer: The views I express this morning are my own and do not necessarily reflect those of the Federal Reserve Bank of New York or others in the Federal Reserve System.
+
+Setting the Stage
+
+The foreign exchange market is critical to our global economy. It serves as the backbone of the global financial system, facilitating the flow of funds in support of international trade, payments, and investment. As such, it is necessary to understand the market structure and the rapid changes underway.
+
+In my remarks, I’ll start by briefly discussing the New York Fed’s role in the FX market. I’ll then set the stage for our panel discussions by sharing two observations on the market that stood out to me over the past year. The first relates to the relative resiliency of the FX market, despite heightened volatility in many other markets. The second is the accelerated pace of technological change. To conclude, I will say a few words about the FX Global Code, as we approach its next strategic review. I hope these observations encourage more discussion and reflection on the future structure of the market.
+
+The New York Fed's Role in the FX Market
+
+So, what role does the New York Fed play in the foreign exchange market, and why do we closely monitor its development? First, we are a regular participant in the market. We conduct FX transactions on behalf of customers such as the U.S. government and, when requested occasionally, on behalf of official sector account holders. Second, as fiscal agent of the United States Treasury, we conduct FX intervention operations for the Treasury’s Exchange Stabilization Fund (ESF) and on behalf of the Federal Open Market Committee (FOMC) for the System Open Market Account (SOMA), when directed to do so by policymakers. Finally, we manage the central bank liquidity swap lines of the Federal Reserve System, which are aimed at supporting global dollar funding markets.
+
+Given these mandates, it is important that we have a deep understanding of the structure and function of the market to most effectively carry out our responsibilities on behalf of policymakers. This is one reason why the New York Fed also sponsors the Foreign Exchange Committee (FXC) and participates in the Global Foreign Exchange Committee (GFXC). These committees convene the public and private sectors to discuss and maintain best practices in the FX market, including through the FX Global Code, which I will return to later.
+
+FX Market Resilience
+
+Turning to my first observation, the FX market has remained resilient in the face of great uncertainty in the global economy and financial markets over the past year. The onset of the conflict in the Middle East triggered sharp increases in energy prices. This prompted a repricing of the expected path of monetary policy globally, and it affected broader risk sentiment, leading to heightened volatility across a number of markets.
+
+However, market participants broadly characterized the spillovers to foreign exchange markets as limited, and measures of FX volatility remained relatively contained. This was particularly true relative to energy and rates markets. Market functioning metrics also suggested robust trading and liquidity conditions. Bid-ask spreads were generally stable, market depth and price impact measures were resilient, and settlement and post-trade processes functioned smoothly.
+
+Signs of resilience were also seen in emerging market (EM) currencies, including a sustained interest in carry trade activity. Market participants commented that this reflected more solid economic fundamentals as well as structural improvements, including deeper local capital markets, a robust domestic institutional investor base, and improved market infrastructure, such as electronification and extended local trading hours.
+
+In this context, I am eager to hear our panelists discuss the themes impacting the foreign exchange market and EM market structure, and to hear perspectives on the factors contributing to the relatively contained volatility environment in FX.
+
+Accelerating Technological Advancement
+
+Another important development I want to highlight is the accelerated pace and rapid adoption of new technologies.
+
+Artificial intelligence (AI) usage in the FX market is moving quickly from testing into real-world use, in areas such as workflow automation, pre-trade analytics, and transaction cost analysis. Market participants often point to AI’s ability to quickly and efficiently absorb large amounts of data and information, which can improve execution outcomes and broaden the range of participants with access to sophisticated tools. Of course, there is also a discussion about potential existing or emerging risks as technological change accelerates. This includes the potential for less-transparent trading activity and an increasingly correlated behavior from use of similar models. As such, it is critical that risk and governance models keep up with the accelerated pace of market activity.
+
+In addition, settlement technologies are changing. Introductions of blockchain and forms of tokenized money can support faster cross-border movements of funds. This has the potential to accelerate transaction and settlement lifecycles, reduce operational costs, and extend trading and settlement hours toward 24/7 activity. And of course, it could facilitate near-instant or atomic settlement of FX transactions, which, in turn, could support the broader market trend of shortened settlement cycles for securities transactions. Still, questions remain as to whether such changes could result in thinner FX market liquidity, reduced netting efficiencies, and greater volatility during less active periods.
+
+While it is unclear how this will play out, these forces will certainly continue to shape the future structure of the market, and it is important we understand the trade-offs between the benefits and risks. We gain insights on this through many channels, including through our FXC and GFXC discussions, as well as through bilateral discussions and events like today’s conference. I look forward to hearing the perspectives of our panelists today, including what we may already be seeing in these areas in emerging markets.
+
+The FX Global Code
+
+That brings me, finally, to the FX Global Code. We are approaching the 10th anniversary of the Code, and heading into next year the GFXC will kick off a three-year strategic review. The regular reviews play an important role in ensuring that the Code remains fit for purpose, and that it keeps pace with a changing marketplace and new technological developments over time. In a decentralized global market where there is no single exchange or regulator, these principles help build trust and transparency among a wide range of market participants.
+
+As part of the review process, the GFXC seeks extensive input from a diverse set of market participants. The process includes a market participant survey, feedback from local foreign exchange committees in over 20 jurisdictions and input from the Bank for International Settlement (BIS) Markets Committee, which represents 27 central banks globally. All of these channels play an important role in helping to frame the scope of the Code review.
+
+The Code itself plays a critical role in setting out global principles that promote the integrity and effective functioning of the wholesale FX market. It was developed via a partnership between central banks and the private sector and is maintained through the GFXC. I was fortunate to have been involved in the original launch of the Code, alongside many of my colleagues here at the New York Fed. It has been great to see the benefits of broader adoption across such a diverse market, and I look forward to hearing the GFXC’s leadership discuss it in the conference today.
+
+Closing
+
+Let me close where I began. We are here today because the FX market is vitally important, and the function of the market impacts corporations, households, financial markets, and the strength and resilience of the global economy. The structure of this market must rest on a strong foundation that can be both durable enough to provide stability, but also flexible enough to evolve. We all see that the market structure is changing quickly, though each of us may be experiencing this in different ways. I hope that today’s conference can bring together these perspectives to build a richer understanding of what may lie ahead.
+
+I look forward to the discussions today.

@@ -43,6 +43,35 @@ signal:
     min_pct_chg: -5                 # 当日跌幅超过 5% 不算回踩，算破位
     fail_buffer_pct: 3              # 收盘跌破支撑位 3% 视为回踩失败
 
+# 影子规则只参与对照回测与质量分层，不改正式入池口径。
+shadow_entry:
+  max_gain_5d_pct: 18       # 样本内候选：5 日累计涨幅 <18%
+  amount_max_yi: 30         # 超大成交额首板降分；样本不足，不设正式硬排除
+
+recommendation:
+  theme_max_stale_days: 1   # 主题状态最多滞后 1 个交易日，缺失时不得给高档
+  breakout:
+    formal_enabled: false   # 成熟样本不足且现有样本失效，正式推荐暂停，保留影子信号
+    min_close_above_platform_pct: 1.0
+    min_close_location: 0.7 # (close-low)/(high-low)，排除长上影擦线突破
+    allowed_theme_states: [主线确认, 再聚焦]
+  pullback:
+    shadow_require_above_ma20: true
+    shadow_max_invalidation_distance_pct: 5
+
+capacity:
+  max_members: 30           # active + watch 硬上限；candidate/rejected 不计入正式池
+  max_per_theme: 4
+  max_new_strong: 3         # market_history.sentiment >=60
+  max_new_other: 1
+  strong_sentiment_min: 60
+  max_replacements_per_day: 1
+  replacement_score_margin: 10
+  rotation_min_age_days: 5  # 入池满5日、5日未创新高且跌破MA10，容量轮换
+  rotation_no_new_high_days: 5
+  rotation_stale_age_days: 10
+  bottom_rank_days: 3       # 满10日、无有效形态且连续3日排名在30名外
+
 track:
   lookback_calendar_days: 60        # 入池日之前多取多少自然日日线，保证 MA20 可算
   kline_display_days: 200           # 报告中每只池内股票展示多少根交易日 K 线

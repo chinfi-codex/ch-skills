@@ -1,0 +1,110 @@
+{
+  "stage": "local",
+  "target": "/Users/chenhuizhang/Desktop/ch-skills/ch-stock-skills/chstock-us-inflation-fed/outputs/2026-11-20-smoke/report.html",
+  "checked_at": "2026-11-20T16:34:34",
+  "gate_pass": true,
+  "mode": "browser",
+  "status": "ok",
+  "contract_version": "us-cpi-pce-fed-intent/2.0.0",
+  "build_id": "20261120T163431-47f1ea1e",
+  "problems": [],
+  "detail": {
+    "hooks": {},
+    "sections": {
+      "hero": true,
+      "history": true,
+      "pce_target": true,
+      "marginal": true,
+      "rotation": true,
+      "drivers": true,
+      "forecast": true,
+      "speakers": true,
+      "policy": true,
+      "scenarios": true,
+      "sources": true
+    },
+    "content_contract": {},
+    "components": {
+      "summary-hero": {
+        "present": true,
+        "placement": true
+      },
+      "source-health": {
+        "present": true,
+        "placement": true
+      },
+      "hero-metrics": {
+        "present": true,
+        "placement": true
+      },
+      "mom-history": {
+        "present": true,
+        "placement": true
+      },
+      "yoy-history": {
+        "present": true,
+        "placement": true
+      },
+      "energy-history": {
+        "present": true,
+        "placement": true
+      },
+      "pce-yoy-history": {
+        "present": true,
+        "placement": true
+      },
+      "pce-target-gap": {
+        "present": true,
+        "placement": true
+      },
+      "pce-target-mom": {
+        "present": true,
+        "placement": true
+      },
+      "latest-marginal": {
+        "present": true,
+        "placement": true
+      },
+      "momentum-compare": {
+        "present": true,
+        "placement": true
+      },
+      "momentum-gap": {
+        "present": true,
+        "placement": true
+      },
+      "forecast-metrics": {
+        "present": true,
+        "placement": true
+      },
+      "forecast-band": {
+        "present": true,
+        "placement": true
+      },
+      "pce-forecast-band": {
+        "present": true,
+        "placement": true
+      },
+      "speaker-cards": {
+        "present": true,
+        "placement": true
+      },
+      "policy-probabilities": {
+        "present": true,
+        "placement": true
+      },
+      "scenario-comparison": {
+        "present": true,
+        "placement": true
+      }
+    },
+    "lazy": {
+      "pending": 0,
+      "resolved": 0,
+      "failed": 0
+    }
+  },
+  "console_errors": [],
+  "http_errors": [],
+  "load_ms": 566
+}

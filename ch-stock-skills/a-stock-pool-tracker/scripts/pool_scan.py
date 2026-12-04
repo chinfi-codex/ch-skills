@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Daily entry scan: limit-up stocks that pass the hard rules join the pool.
+"""Daily entry scan: limit-up stocks that pass the hard rules become candidates.
+
+Candidates are annotated by the model and later activated or rejected by
+pool_capacity.py.  They are not formal active/watch pool members until the
+capacity gate accepts them.
 
 Rules (assets/pool_rules.yaml → entry): 收盘涨停、首板、非一字板、非 ST、成交额 ≥ 3 亿、
 换手率 < 15%、首次封板不晚于 10:30、含当天的 5 日累计涨幅 < 30%。Passing stocks not already in the pool
@@ -56,6 +60,7 @@ def main() -> int:
             continue
         counts["limit_close"] += 1
         if ok:
+            facts.update(pool_rules.shadow_entry_review(facts, rules))
             passed.append((row, facts))
             continue
         for reason in reasons:
@@ -65,23 +70,28 @@ def main() -> int:
 
     added, already = [], []
     adj = {}
+    sentiment = pool_data.market_sentiment(td)
     if passed and not args.dry_run:
         adj = {r["ts_code"]: r["adj_factor"] for r in pool_data.call("adj_factor", trade_date=pool_data.ts_date(td))}
     for row, facts in sorted(passed, key=lambda x: x[1]["first_limit_time"] or ""):
         facts["open_times"] = (ft["extra"].get(row["ts_code"]) or {}).get("open_times")
         facts["industry"] = row.get("industry")
         existing = pool_store.open_member(row["ts_code"])
-        if existing:
-            already.append(dict(facts, entry_date=existing["entry_date"], status=existing["status"]))
+        same_day = [m for m in pool_store.list_members((), row["ts_code"]) if m["entry_date"] == td]
+        if existing or same_day:
+            prior = existing or same_day[-1]
+            already.append(dict(facts, entry_date=prior["entry_date"], status=prior["status"]))
             continue
         if not args.dry_run:
             pool_store.add_member({
                 "ts_code": row["ts_code"], "entry_date": td, "name": row.get("name"), "source": "auto",
-                "limit_price": row["close"], "entry_low": row["low"], "launch_price": row["pre_close"],
-                "entry_amount": row["amount"], "entry_turnover": facts["turnover_pct"],
-                "entry_adj_factor": adj.get(row["ts_code"]), "first_limit_time": facts["first_limit_time"],
-                "entry_title": f"规则入池：{facts['first_limit_time'][:2]}:{facts['first_limit_time'][2:4]} 封板，"
-                               f"成交 {facts['amount_yi']} 亿，换手 {facts['turnover_pct']}%",
+                "status": "candidate", "limit_price": row["close"], "entry_low": row["low"],
+                "launch_price": row["pre_close"], "entry_amount": row["amount"],
+                "entry_turnover": facts["turnover_pct"], "entry_gain_5d": facts["gain_5d_pct"],
+                "entry_sentiment": sentiment, "entry_adj_factor": adj.get(row["ts_code"]),
+                "first_limit_time": facts["first_limit_time"],
+                "entry_title": f"规则候选：{facts['first_limit_time'][:2]}:{facts['first_limit_time'][2:4]} 封板，"
+                               f"成交 {facts['amount_yi']} 亿，换手 {facts['turnover_pct']}%，待容量裁决",
             })
         added.append(facts)
 
@@ -89,12 +99,16 @@ def main() -> int:
         "trade_date": td,
         "dry_run": args.dry_run,
         "rules": rules["entry"],
+        "shadow_rules": rules["shadow_entry"],
+        "market_sentiment": sentiment,
+        "candidate_semantics": "added/candidates 均为待容量裁决候选，不等于正式入池",
         "first_time_source": ft["source"],
         "degraded": degraded,
         "degraded_note": ("首次封板时间两个来源都失败，无法执行 10:30 规则，今日不入池：" + "；".join(ft["errors"]))
         if degraded else None,
         "data_notes": market["notes"] + ft["errors"],
-        "added": added,
+        "added": added,  # backwards-compatible alias; these are candidates now
+        "candidates": added,
         "already_in_pool": already,
         "near_miss": sorted(near_miss, key=lambda x: -(x["amount_yi"] or 0))[:30],
         "reject_counts": dict(counts),

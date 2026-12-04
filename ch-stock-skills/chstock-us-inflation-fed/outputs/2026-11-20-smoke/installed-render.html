@@ -1,0 +1,1211 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>美国通胀与联储政策：12 个月边际变化、2% PCE 目标与政策意图</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+/* default theme — AlphaVault Site look (Google Material).
+ *
+ * Ported from the AlphaVault site's siteCss(): Google Sans typography, the
+ * Google colour palette (g-blue/red/yellow/green/purple/teal), Material
+ * elevation + radii, white report card on a #F8F9FA surface, section dots and
+ * g-blue-soft callouts.
+ *
+ * Every CSS variable and class name the renderer's chart JS / decorations /
+ * markdown engine rely on is preserved — only values and component styling
+ * change. A-share colour convention is kept: up/positive = red (--neg),
+ * down/negative = green (--pos). */
+:root {
+  color-scheme: light;
+
+  /* Google Material palette */
+  --g-blue: #1a73e8;   --g-blue-soft: #e8f0fe;
+  --g-red: #ea4335;    --g-red-soft: #fce8e6;
+  --g-yellow: #f9ab00; --g-yellow-soft: #fef7e0; --g-amber-ink: #b06b00;
+  --g-green: #1e8e3e;  --g-green-soft: #e6f4ea;
+  --g-purple: #9334e6; --g-purple-soft: #f3e8fd;
+  --g-teal: #12b5cb;   --g-teal-soft: #e1f5f8; --g-teal-ink: #0b7c8c;
+
+  /* surfaces / ink / lines */
+  --bg: #f8f9fa;
+  --surface: #ffffff;
+  --card: #ffffff;
+  --surface-2: #f8f9fa;
+  --surface-3: #f1f3f4;
+  --tint: #f1f3f4;
+  --ink-1: #202124;
+  --ink-2: #3c4043;
+  --ink-3: #5f6368;
+  --ink-4: #9aa0a6;
+  --muted: #5f6368;
+  --text-tertiary: #80868b;
+  --line-1: #dadce0;
+  --line-2: #e8eaed;
+
+  /* semantic aliases used by chart JS + decorations (names are a contract) */
+  --accent: var(--g-blue);
+  --accent-ink: #0b57d0;
+  --accent-soft: var(--g-blue-soft);
+  --accent-hair: #c2d7f7;
+  --pos: var(--g-green);
+  --pos-soft: var(--g-green-soft);
+  --neg: var(--g-red);
+  --neg-soft: var(--g-red-soft);
+  --warn: var(--g-amber-ink);
+  --warn-soft: var(--g-yellow-soft);
+  --violet: var(--g-purple);
+  --orange: var(--g-yellow);
+  --cyan: var(--g-teal);
+  --blue: var(--accent);
+  --green: var(--pos);
+  --red: var(--neg);
+  --purple: var(--violet);
+  --yellow: var(--warn);
+
+  /* type */
+  --font-sans: "Google Sans", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* radii + elevation (Material) */
+  --r-xs: 4px;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --pill: 999px;
+  --shadow-1: 0 1px 2px 0 rgba(60, 64, 67, 0.10), 0 1px 3px 1px rgba(60, 64, 67, 0.06);
+  --shadow-2: 0 1px 3px 0 rgba(60, 64, 67, 0.14), 0 4px 8px 3px rgba(60, 64, 67, 0.08);
+  --shadow-card: var(--shadow-1);
+  --shadow-hover: var(--shadow-2);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { background: var(--bg); }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink-1);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+td, th, code, pre { font-variant-numeric: tabular-nums; }
+a { color: var(--g-blue); text-decoration: none; overflow-wrap: anywhere; }
+a:hover { text-decoration: underline; }
+
+.page {
+  width: min(1180px, calc(100vw - 40px));
+  margin: 0 auto 80px;
+  padding-top: 28px;
+}
+
+/* slim page header above the report card (brand-like) */
+.doc-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 4px 4px 16px;
+  margin-bottom: 16px;
+}
+.doc-head .dh-title {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--ink-1);
+  letter-spacing: 0.2px;
+}
+.doc-head .dh-title::before {
+  content: "";
+  width: 9px; height: 9px; border-radius: 50%;
+  background: var(--g-blue);
+  box-shadow: 11px 0 0 -1px var(--g-red), 0 11px 0 -1px var(--g-yellow), 11px 11px 0 -1px var(--g-green);
+  margin-right: 9px;
+}
+.doc-head .dh-meta { font-family: var(--font-mono); font-size: 12px; color: var(--muted); letter-spacing: 0.02em; }
+
+/* the report itself: a white Material card on the grey surface */
+.report {
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-1);
+  padding: min(5vw, 44px);
+  max-width: 1180px;
+  margin: 0 auto;
+}
+
+.report h1, .report h2, .report h3, .report h4 { font-family: var(--font-sans); color: var(--ink-1); text-wrap: pretty; line-height: 1.3; }
+.report h1 { font-size: 30px; font-weight: 700; margin: 0 0 18px; }
+.report h2 {
+  font-size: 22px; font-weight: 500; margin: 40px 0 16px; line-height: 1.3;
+  padding-bottom: 8px; border-bottom: 1px solid var(--line-2);
+  display: flex; align-items: center; gap: 10px;
+}
+.report h2::before {
+  content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--g-blue);
+}
+/* base UI rotates data-idx across the Google palette */
+.report h2[data-idx="0"]::before { background: var(--g-blue); }
+.report h2[data-idx="1"]::before { background: var(--g-purple); }
+.report h2[data-idx="2"]::before { background: var(--g-teal); }
+.report h2[data-idx="3"]::before { background: var(--g-red); }
+.report h2[data-idx="4"]::before { background: var(--g-green); }
+.report h2[data-idx="5"]::before { background: var(--g-yellow); }
+.report h2 .sec-num {
+  display: inline-block; font-family: var(--font-mono); color: var(--muted);
+  font-weight: 500; font-size: 14px; margin-right: 4px; font-variant-numeric: tabular-nums;
+}
+.report > h1:first-child, .report > h2:first-child { margin-top: 0; }
+.report > h2:first-child { border-top: none; }
+
+.report h3 { font-size: 18px; font-weight: 500; margin: 28px 0 12px; }
+.report h4 { font-size: 15px; font-weight: 500; margin: 20px 0 10px; color: var(--ink-2); }
+.report p { margin: 12px 0; color: var(--ink-2); font-size: 15px; line-height: 1.8; text-wrap: pretty; }
+.report ul, .report ol { margin: 12px 0 12px 4px; padding-left: 22px; color: var(--ink-2); }
+.report li { margin: 6px 0; font-size: 15px; line-height: 1.75; }
+
+.report blockquote {
+  margin: 18px 0; padding: 11px 16px;
+  border-left: 3px solid var(--g-blue);
+  background: var(--g-blue-soft);
+  border-radius: 0 var(--r-md) var(--r-md) 0;
+  color: var(--ink-2); font-size: 14.5px;
+}
+
+/* callout — Material highlight card (amber default, blue insight) */
+.callout {
+  position: relative; color: var(--g-amber-ink);
+  background: var(--g-yellow-soft);
+  border: 1px solid #f7d774; border-left: 4px solid var(--g-yellow); border-radius: var(--r-md);
+  padding: 13px 18px 13px 44px; margin: 20px 0; font-weight: 500; font-size: 14px; line-height: 1.75;
+}
+.callout::before {
+  content: ""; position: absolute; left: 16px; top: 16px; width: 16px; height: 16px;
+  border-radius: 50%; background: var(--g-yellow); box-shadow: 0 0 0 4px rgba(249, 171, 0, 0.18);
+}
+.callout::after {
+  content: ""; position: absolute; left: 22.5px; top: 21px; width: 3px; height: 3px;
+  border-radius: 50%; background: #fff; box-shadow: 0 4px 0 -0.5px #fff;
+}
+.callout.insight {
+  color: var(--ink-1); background: var(--g-blue-soft);
+  border: 1px solid var(--accent-hair); border-left: 4px solid var(--g-blue);
+}
+.callout.insight::before { background: var(--g-blue); box-shadow: 0 0 0 4px rgba(26, 115, 232, 0.16); }
+
+/* tables */
+.table-wrap {
+  overflow-x: auto; margin: 16px 0 24px; border: 1px solid var(--line-2);
+  border-radius: var(--r-md); background: var(--surface);
+}
+table { width: 100%; border-collapse: separate; border-spacing: 0; min-width: 640px; background: var(--surface); font-size: 13.5px; }
+th, td { padding: 9px 12px; border-bottom: 1px solid var(--line-2); vertical-align: middle; color: var(--ink-2); line-height: 1.55; }
+th {
+  background: var(--surface-2); font-weight: 500; color: var(--muted);
+  font-size: 12px; text-align: left; white-space: nowrap;
+  position: sticky; top: 0; z-index: 1; border-bottom: 1px solid var(--line-1);
+}
+th.align-right, td.align-right { text-align: right; }
+th.align-center, td.align-center { text-align: center; }
+td.align-right { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink-1); }
+td .num-pos { color: var(--neg); font-weight: 500; }   /* A股惯例: 涨/正 = 红 */
+td .num-neg { color: var(--pos); font-weight: 500; }   /* 跌/负 = 绿 */
+td .stars { color: var(--g-yellow); letter-spacing: 2px; font-size: 13px; }
+td .stars.dim { color: #dadce0; }
+td .pill {
+  display: inline-block; padding: 2px 10px; border-radius: var(--pill); font-size: 12px; font-weight: 500;
+  line-height: 1.6; background: var(--g-blue-soft); color: var(--g-blue); border: 1px solid transparent;
+}
+td .pill.pos { background: var(--g-green-soft); color: var(--g-green); }
+td .pill.neg { background: var(--g-red-soft); color: var(--g-red); }
+td .pill.warn { background: var(--g-yellow-soft); color: var(--g-amber-ink); }
+td .pill.violet { background: var(--g-purple-soft); color: var(--g-purple); }
+tbody td:first-child { color: var(--ink-1); font-weight: 500; }
+tbody tr:hover td { background: var(--surface-2); }
+tr:last-child td { border-bottom: none; }
+
+code { background: var(--surface-3); border-radius: var(--r-xs); padding: 1px 6px; color: var(--accent-ink); font-family: var(--font-mono); font-size: 0.92em; }
+pre { overflow-x: auto; background: #202124; color: #f8f9fa; border-radius: var(--r-md); padding: 16px 18px; margin: 16px 0; font-family: var(--font-mono); font-size: 13px; line-height: 1.65; }
+mark { background: var(--g-yellow-soft); padding: 1px 4px; border-radius: var(--r-xs); }
+
+/* charts */
+.chart-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 16px 0 8px; }
+.chart-card { background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r-md); box-shadow: var(--shadow-1); padding: 14px 16px 12px; transition: box-shadow 0.14s ease, border-color 0.14s ease; }
+.chart-card:hover { box-shadow: var(--shadow-2); border-color: var(--line-1); }
+.chart-title { font-size: 13px; font-weight: 500; margin: 0 0 4px; color: var(--ink-2); }
+.chart-subtitle { color: var(--muted); font-size: 12px; margin-bottom: 6px; font-family: var(--font-mono); }
+.chart-card svg { display: block; width: 100%; height: auto; overflow: visible; }
+.metric-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 16px 0 8px; }
+.metric-card { background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r-md); box-shadow: var(--shadow-1); padding: 14px 16px 13px; }
+.metric-title { color: var(--muted); font-size: 12px; font-weight: 500; margin-bottom: 5px; }
+.metric-value { font-family: var(--font-mono); font-size: 24px; line-height: 1.2; color: var(--ink-1); }
+.metric-value.pos, .bar-value.pos { color: var(--neg); fill: var(--neg); }
+.metric-value.neg, .bar-value.neg { color: var(--pos); fill: var(--pos); }
+.metric-sub { color: var(--muted); font-size: 12px; line-height: 1.6; margin-top: 5px; }
+.bar-pos { fill: var(--neg); }
+.bar-neg { fill: var(--pos); }
+.bar-fill { opacity: 0.82; }
+
+/* candlestick / k-line */
+.kline-card { background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r-md); box-shadow: var(--shadow-1); padding: 14px 16px 12px; margin: 10px 0 16px; position: relative; }
+.kline-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 10px 0 16px; }
+.stock-kline-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 12px 0 28px; }
+.kline-grid .kline-card { margin: 0; min-width: 0; }
+.stock-kline-grid .kline-card { margin: 0; min-width: 0; padding: 14px 12px 12px; }
+.kline-card svg { display: block; width: 100%; height: auto; overflow: visible; }
+.kline-candle-up { fill: var(--neg); stroke: var(--neg); }
+.kline-candle-down { fill: var(--pos); stroke: var(--pos); }
+.amount-bar-up { fill: rgba(234, 67, 53, 0.42); }
+.amount-bar-down { fill: rgba(30, 142, 62, 0.42); }
+.kline-wick { stroke-width: 1; }
+.ma-line { fill: none; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
+.axis, .grid-line { stroke: var(--line-2); stroke-width: 1; }
+.series-line { fill: none; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 12px; color: var(--muted); font-size: 12px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); }
+.legend span::before { content: ""; display: inline-block; width: 8px; height: 2px; border-radius: 1px; background: var(--legend-color); }
+
+/* valuation band markers */
+.band-box { fill: var(--accent-soft); }
+.band-median { stroke: var(--ink-3); stroke-width: 1.5; }
+.band-current { fill: var(--orange); stroke: #fff; stroke-width: 1.5; }
+
+/* hero summary card (一句话结论 / 核心判断) — Material elevated highlight */
+.summary-card {
+  position: relative;
+  background: var(--surface);
+  color: var(--ink-1);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2);
+  padding: 24px 28px 22px; margin: 4px 0 32px; overflow: hidden;
+}
+.summary-card::before {
+  content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+  background: linear-gradient(90deg, var(--g-blue) 0%, var(--g-purple) 36%, var(--g-yellow) 72%, var(--g-red) 100%);
+}
+.summary-card .summary-label {
+  font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--g-blue);
+  font-weight: 500; margin: 0 0 12px; display: inline-flex; align-items: center; gap: 9px;
+  font-family: var(--font-sans);
+}
+.summary-card .summary-label::before {
+  content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--g-blue);
+  box-shadow: 0 0 0 4px rgba(26, 115, 232, 0.16);
+}
+.summary-card .summary-body { font-size: 15.5px; line-height: 1.85; color: var(--ink-1); margin: 0 0 8px; text-wrap: pretty; }
+.summary-card .summary-body:last-child { margin-bottom: 0; }
+.summary-card .summary-body .num-pos { color: var(--neg); font-weight: 600; }
+.summary-card .summary-body .num-neg { color: var(--pos); font-weight: 600; }
+.summary-card .summary-body .kw {
+  color: var(--ink-1); font-weight: 600;
+  background: linear-gradient(180deg, transparent 62%, var(--g-yellow-soft) 62%);
+  padding: 0 1px;
+}
+
+@media (max-width: 1024px) { .chart-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 900px) {
+  .page { width: calc(100vw - 24px); padding-top: 20px; margin-bottom: 56px; }
+  .report { padding: 22px 18px; }
+  .chart-grid { grid-template-columns: 1fr; gap: 14px; }
+  .metric-grid { grid-template-columns: 1fr; gap: 14px; }
+  .kline-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .stock-kline-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .kline-card { padding: 12px 10px 10px; }
+  .report h2 { font-size: 19px; margin-top: 32px; }
+  .report h3 { font-size: 16px; }
+  table { min-width: 520px; }
+}
+
+
+@media (max-width: 780px) {
+  .rc-metric-grid, .rc-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .report-figure .rf-card { padding: 14px 10px 10px; }
+}
+@media (max-width: 460px) {
+  .rc-metric-grid, .rc-card-grid { grid-template-columns: 1fr !important; }
+}
+
+/* Shared, static-first component presentation. Domain colours arrive as semantic variables. */
+.report-figure .rc-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px; }
+.report-figure .rc-grid-2 { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px; }
+.report-figure .rc-card { min-width:0;background:var(--surface);border:1px solid var(--line-2);border-radius:var(--r-md);padding:14px 16px; }
+.report-figure .rc-chart { display:block;width:100%;height:auto;overflow:visible; }
+.report-figure .rc-chart text { font-family:var(--font-sans); }
+.report-figure .rc-gridline { stroke:var(--line-2);stroke-width:1; }
+.report-figure .rc-axis { stroke:var(--line-1);stroke-width:1; }
+.report-figure .rc-line { fill:none;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round; }
+.report-figure .rc-area { opacity:.18; }
+.report-figure .rc-legend { display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;color:var(--ink-3);font-size:12px; }
+.report-figure .rc-legend > span { display:inline-flex;align-items:center;gap:6px; }
+.report-figure .rc-swatch { width:10px;height:3px;display:inline-block;background:var(--swatch,var(--accent)); }
+.report-figure .rc-empty { padding:14px;color:var(--ink-3);background:var(--surface-2);border-radius:var(--r-sm); }
+.report-figure .rc-muted { color:var(--ink-3); }
+.report-figure .rc-number { font-family:var(--font-mono);font-variant-numeric:tabular-nums; }
+.report-figure .rc-delta { font-family:var(--font-mono);font-size:12px;white-space:nowrap; }
+.report-figure .rc-badge { display:inline-block;padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent-ink);font-size:11px; }
+.report-figure .rc-badge[data-tone="warn"] { background:var(--warn-soft);color:var(--warn); }
+.report-figure .rc-badge[data-tone="bad"],.report-figure .rc-badge[data-tone="neg"] { background:var(--neg-soft);color:var(--neg); }
+.report-figure .rc-badge[data-tone="good"],.report-figure .rc-badge[data-tone="pos"] { background:var(--pos-soft);color:var(--pos); }
+.report-figure .rc-table-wrap { margin:10px 0; }
+.report-figure .rc-table { min-width:0; }
+.report-figure .rc-table th { position:static; }
+.report-figure .rc-metric-value { font:600 24px var(--font-mono);color:var(--ink-1); }
+.report-figure .rc-metric-label { color:var(--ink-3);font-size:12px; }
+.report-figure .rc-callout { padding:12px 16px;border-left:3px solid var(--accent);background:var(--accent-soft);border-radius:var(--r-sm); }
+.report-figure .rc-details { margin:10px 0; }
+.report-figure .rc-details > summary { cursor:pointer;font-weight:500;color:var(--ink-2); }
+.report-figure .rc-spark { display:block;width:120px;height:32px; }
+.report-figure .rc-row-board { display:flex;flex-direction:column;gap:8px; }
+.report-figure .rc-row { position:relative;display:grid;grid-template-columns:minmax(140px,1fr) auto auto 120px;align-items:center;gap:14px;padding:12px 14px;overflow:hidden;border:1px solid var(--line-2);border-radius:var(--r-md); }
+.report-figure .rc-row > * { position:relative;z-index:1; }
+.report-figure .rc-row-progress { position:absolute;inset:0 auto 0 0;z-index:0;background:var(--row-color,var(--accent));opacity:.10; }
+.report-figure .rc-row-title { font-weight:500;color:var(--ink-1); }
+.report-figure .rc-row-value { font:600 20px var(--font-mono);text-align:right; }
+.report-figure .rc-master { display:grid;grid-template-columns:minmax(240px,.85fr) minmax(0,1.6fr);gap:16px; }
+.report-figure .rc-master-list { min-width:0; }
+.report-figure .rc-master-item { display:block;width:100%;text-align:left;margin:4px 0;padding:10px 12px;border:1px solid var(--line-2);border-radius:var(--r-sm);background:var(--surface);color:var(--ink-2);cursor:pointer; }
+.report-figure .rc-master-item[aria-current="true"] { border-color:var(--accent);background:var(--accent-soft); }
+.report-figure .rc-detail { min-width:0; }
+.report-figure .rc-explorer-filters { display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px; }
+.report-figure .rc-explorer-filters input,.report-figure .rc-explorer-filters select { font:inherit;color:var(--ink-1);background:var(--surface);border:1px solid var(--line-1);border-radius:var(--r-sm);padding:7px 9px; }
+.report-figure .rc-state-cell { min-height:24px; }
+.report-figure .rc-state-map { display:grid;gap:3px; }
+.report-figure .rc-state-label { font-size:11px;color:var(--ink-3); }
+.report-figure .rc-kline-up { fill:var(--neg);stroke:var(--neg); }
+.report-figure .rc-kline-down { fill:var(--pos);stroke:var(--pos); }
+.report-figure .rc-kline-wick { stroke-width:1; }
+.report-figure .rc-event-line { stroke:var(--accent);stroke-width:1.2;stroke-dasharray:4 3; }
+.report-figure .rc-reference { stroke:var(--ink-4);stroke-width:1;stroke-dasharray:3 3; }
+.report-figure .rc-ordinal-cell { fill:var(--surface-2);stroke:var(--line-2); }
+.report-figure .rc-position { fill:var(--accent);stroke:var(--surface);stroke-width:1.5; }
+.report-figure .rc-history { display:flex;flex-direction:column;gap:8px; }
+.report-figure .rc-deck { display:grid;gap:14px; }
+.report-figure .rc-metric-board { display:flex;flex-direction:column;gap:10px; }
+.report-figure .rc-metric-row { display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 16px;padding:12px 14px;background:var(--surface);border:1px solid var(--line-2);border-left:3px solid var(--row-color,var(--accent));border-radius:var(--r-md); }
+.report-figure .rc-metric-row.is-active { border-color:var(--row-color,var(--accent));background:var(--accent-soft); }
+.report-figure .rc-metric-main { display:flex;align-items:baseline;justify-content:space-between;gap:12px;min-width:0; }
+.report-figure .rc-metric-main .rc-metric-label { color:var(--ink-1);font-weight:500; }
+.report-figure .rc-metric-main .rc-metric-value { white-space:nowrap; }
+.report-figure .rc-metric-secondary { grid-column:1 / -1;display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px; }
+.report-figure .rc-metric-delta { font:500 12px var(--font-mono);white-space:nowrap; }
+.report-figure .rc-metric-delta.rc-delta-pos { color:var(--neg); }
+.report-figure .rc-metric-delta.rc-delta-neg { color:var(--pos); }
+.report-figure .rc-metric-delta.rc-delta-flat { color:var(--ink-3); }
+.report-figure .rc-metric-progress { flex:1 1 140px;min-width:100px;height:8px;accent-color:var(--row-color,var(--accent)); }
+.report-figure .rc-sparkline { flex:0 0 auto;width:120px;height:34px; }
+.report-figure .rc-badges { display:inline-flex;gap:5px;flex-wrap:wrap; }
+.report-figure .rc-event-timeline-wrap { min-width:0; }
+.report-figure .rc-event-timeline { list-style:none;display:flex;flex-direction:column;gap:12px;margin:0;padding:0; }
+.report-figure .rc-event-item { display:grid;grid-template-columns:12px minmax(0,1fr);gap:10px;align-items:start;padding:10px 0;border-bottom:1px solid var(--line-2); }
+.report-figure .rc-event-item:last-child { border-bottom:0; }
+.report-figure .rc-timeline-dot { width:9px;height:9px;border-radius:50%;margin-top:6px; }
+.report-figure .rc-event-copy { min-width:0;color:var(--ink-2); }
+.report-figure .rc-event-copy time { display:inline-block;margin-right:10px;color:var(--ink-3);font:500 12px var(--font-mono); }
+.report-figure .rc-event-copy strong { display:block;margin-top:3px;color:var(--ink-1);font-weight:500; }
+.report-figure .rc-event-copy p { margin:4px 0 0;font-size:13px; }
+.report-figure .rc-event-copy .rc-badge { margin-right:6px; }
+.report-figure .rc-key-group { margin-top:16px; }
+.report-figure .rc-key-group > h4 { margin:0 0 8px;color:var(--ink-2);font-size:13px;font-weight:500; }
+.report-figure .rc-form-list,.report-figure .rc-move-list,.report-figure .rc-position-list,.report-figure .rc-unlinked-lane ul { list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 20px;margin:0;padding:0; }
+.report-figure .rc-form-list > li,.report-figure .rc-move-list > li,.report-figure .rc-position-list > li,.report-figure .rc-unlinked-lane li { min-width:0;padding:8px 0;border-bottom:1px dotted var(--line-2); }
+.report-figure .rc-key-group li strong { display:block;color:var(--ink-1);font-weight:500; }
+.report-figure .rc-key-group li span { display:block;color:var(--ink-3);font-size:12px;line-height:1.6; }
+.report-figure .rc-object-metadata > span { display:block; }
+.report-figure .rc-object-progress { width:120px;max-width:100%;height:6px;margin-top:5px; }
+.report-figure .rc-move-list-item time { display:block;color:var(--ink-4);font:11px var(--font-mono); }
+.report-figure .rc-unlinked-lane { margin-top:16px;padding:12px 14px;background:var(--surface-2);border-radius:var(--r-md); }
+.report-figure .rc-unlinked-lane > h4 { margin:0 0 8px;font-size:13px;font-weight:500; }
+.report-figure .rc-ordinal-position-map { overflow-x:auto;scrollbar-width:thin; }
+.report-figure .rc-event-timeline-wrap.is-calendar { overflow-x:auto;scrollbar-width:thin; }
+.report-figure .rc-master-filters { display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px; }
+.report-figure .rc-filter-field { display:inline-flex;align-items:center;gap:6px;color:var(--ink-3);font-size:12px; }
+.report-figure .rc-master-filters input,.report-figure .rc-master-filters select,.report-figure .rc-master-more { max-width:100%;padding:7px 9px;border:1px solid var(--line-1);border-radius:var(--r-sm);background:var(--surface);color:var(--ink-1);font:inherit; }
+.report-figure .rc-master-detail-layout { display:grid;grid-template-columns:minmax(220px,.8fr) minmax(0,1.4fr);gap:16px;align-items:start; }
+.report-figure .rc-master-list > ol { list-style:none;margin:0;padding:0; }
+.report-figure .rc-master-list-item { margin:4px 0;padding:9px 11px;border:1px solid var(--line-2);border-radius:var(--r-sm); }
+.report-figure .rc-master-list-item[aria-current="true"] { border-color:var(--accent);background:var(--accent-soft); }
+.report-figure .rc-master-list-item > a { display:block;color:var(--ink-1);font-weight:500; }
+.report-figure .rc-master-list-item > p { margin:3px 0;font-size:12px; }
+.report-figure .rc-master-group { color:var(--ink-3);font-size:11px; }
+.report-figure .rc-master-detail-card { padding:14px 16px;border:1px solid var(--line-2);border-radius:var(--r-md);background:var(--surface); }
+.report-figure .rc-master-detail-card > h4 { margin:0 0 8px;font-size:15px;font-weight:500; }
+.report-figure [data-detail-layout="sticky"] .rc-master-details { position:sticky;top:16px;align-self:start; }
+.report-figure .rc-runtime-group { margin:10px 0 4px;padding:5px 0;color:var(--ink-2);font-size:12px;font-weight:500;border-bottom:1px solid var(--line-2); }
+.report-figure .rc-master-lazy { white-space:pre-wrap;color:var(--ink-2);font-size:13px; }
+.report-figure .rc-master-lazy-fallback { display:inline-block;margin:6px 0;font-size:12px; }
+@media (max-width:720px) {
+  .report-figure .rc-master-detail-layout { grid-template-columns:1fr; }
+  .report-figure [data-detail-layout="sticky"] .rc-master-details { position:static; }
+  .report-figure .rc-ordinal-position-svg { min-width:720px; }
+  .report-figure .rc-event-date-timeline { min-width:680px; }
+  .report-figure .rc-form-list,.report-figure .rc-move-list,.report-figure .rc-position-list,.report-figure .rc-unlinked-lane ul { grid-template-columns:1fr; }
+  .report-figure .rc-grid-2,.report-figure .rc-master { grid-template-columns:1fr; }
+  .report-figure .rc-row { grid-template-columns:minmax(0,1fr) auto;gap:6px 10px; }
+  .report-figure .rc-row .rc-spark { width:100px; }
+}
+@media print {
+  .report-figure [data-more],.report-figure .rc-explorer-filters { display:none !important; }
+  .report-figure [data-detail-for],.report-figure [data-master-item] { display:block !important; }
+}
+
+
+.report-figure { margin: 26px 0; }
+.report-figure .rf-card {
+  background: var(--card);
+  border: 1px solid var(--line-1);
+  border-radius: 14px;
+  padding: 16px 18px 12px;
+}
+.report-figure .rf-title { font-size: 15px; font-weight: 650; color: var(--ink-1); }
+.report-figure .rf-sub { font-size: 12px; color: var(--ink-4); margin-top: 2px; }
+.report-figure svg { display: block; width: 100%; height: auto; margin-top: 10px; }
+.report-figure .rf-cap { font-size: 12px; color: var(--ink-3); margin-top: 8px; line-height: 1.7; }
+.report-figure .rf-cap b { color: var(--neg); }
+.report-figure .rf-legend {
+  display: flex; flex-wrap: wrap; gap: 6px 16px;
+  font-size: 11.5px; color: var(--ink-3);
+  margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line-2);
+}
+.report-figure .rf-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.report-figure .rf-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.report-figure .rf-keys {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px;
+  margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line-2); font-size: 12.5px;
+}
+.report-figure .rf-keys > div {
+  display: flex; gap: 8px; align-items: baseline;
+  padding: 3px 0; border-bottom: 1px dotted var(--line-2);
+}
+.report-figure .rf-no {
+  flex: 0 0 19px; height: 19px; border-radius: 50%; color: #fff;
+  font-size: 10.5px; font-weight: 650;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.report-figure .rf-nm { flex: 1; color: var(--ink-1); }
+.report-figure .rf-mt { color: var(--ink-4); font-size: 11px; white-space: nowrap; }
+@media (max-width: 720px) { .report-figure .rf-keys { grid-template-columns: 1fr; } }
+
+  </style>
+  
+</head>
+<body>
+  <main class="page">
+    <div class="doc-head">
+      <span class="dh-title">美国通胀与联储政策：12 个月边际变化、2% PCE 目标与政策意图</span>
+      <span class="dh-meta">CPI 2026-10｜PCE 2026-09｜actual / nowcast / model scenario</span>
+    </div>
+    <section class="section report" id="report-body">
+      <h2>美国通胀与联储政策：12 个月边际变化、2% PCE 目标与政策意图</h2>
+<blockquote>CPI 实绩截至 2026 年 10 月｜PCE 实绩截至 2026 年 9 月｜即时预测与市场快照截至 11 月 19 日｜官员讲话检索至 11 月 20 日</blockquote>
+<h3 data-sec="hero" data-sec-level="3">一、核心判断</h3>
+<p><strong>以联储真正关注的 PCE 衡量，过去一年并没有向 2% 目标收敛。</strong> 核心 PCE 同比从 2025 年 11 月的 2.72% 升至 2026 年 9 月的 3.12%，11 月即时预测进一步升至 3.32%。目标差距不是缩小，而是扩大。</p>
+<ul><li><strong>两个边际方向同时存在</strong>：核心 PCE 的 3 个月、6 个月年化都约 2.9%，低于同期同比；说明月度动能较年内高点降温。但 11 月环比 0.26% 仍对应约 3.17% 年化，明显高于 2%。</li><li><strong>目标缺口的拐点尚未确认</strong>：10—11 月核心 PCE 同比目标差距继续扩大；基准预测在 12 月和 2027 年 1 月转为收窄，但 1 月仍高于目标约 1.07 个百分点。</li><li><strong>CPI 的广度改善不等于 PCE 达标</strong>：10 月八个可比核心 CPI 子项中七个减速，但服务剔除租金和交通服务仍加速，核心 PCE 的同比压力仍在积累。</li><li><strong>政策意图更偏“先加息、再观察”</strong>：Waller 明确支持 12 月至少加 25bp，并提出 50bp 的条件；Bowman 和 Barkin 偏鹰但强调谨慎，Jefferson 保留双向反应。委员会中心更像 25bp，而不是一致支持 50bp。</li><li><strong>相较上一版的调整</strong>：1 月基准由“连续加息”下调为“暂停并保留后续加息选项”，置信度低。原因是最新发言强调谨慎和无预设路径，且核心 PCE 目标缺口预计在 12 月、1 月重新收窄；市场仍略偏 1 月加息，是主要反向证据。</li></ul>
+<section class="report-figure" data-component-id="summary-hero" data-component-type="summary_hero" data-component-section="hero"><div class="rf-card"><section class="rc-summary-hero" style="border-color:var(--ink-3);background-color:var(--surface-2)"><span class="rc-status-badge rc-tone-neutral" style="color:var(--ink-3);background-color:var(--surface-2);border-color:var(--ink-3)"><span class="rc-status-dot" aria-hidden="true" style="background-color:var(--ink-3)"></span>目标缺口</span><h2>11 月核心 PCE 距 2% 目标</h2><div class="rc-hero-value">+1.32pp</div><p>核心 PCE 月度动能降温，但同比目标差距在 10—11 月扩大。基准预测到 1 月仍有约 1.07pp 缺口，政策更可能是 12 月加息、1 月谨慎观望，而非降息。</p><div class="rc-hero-meta">CPI 实绩至 2026-10｜PCE 实绩至 2026-09</div></section></div></section><section class="report-figure" data-component-id="source-health" data-component-type="metric_grid" data-component-section="hero"><div class="rf-card"><div class="rf-title">数据新鲜度与来源状态</div><div class="rf-sub">实际值优先；镜像落后或降级必须显式可见</div><section class="rc-metric-grid" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr))"><article class="rc-metric-card"><div class="rc-metric-label">CPI 官方最新月</div><div class="rc-metric-value" style="color:var(--accent)">2026-10</div><div class="rc-metric-delta">complete</div></article><article class="rc-metric-card"><div class="rc-metric-label">PCE 官方最新月</div><div class="rc-metric-value" style="color:var(--accent)">2026-09</div><div class="rc-metric-delta">BEA/FRED</div></article><article class="rc-metric-card"><div class="rc-metric-label">BLS 源状态</div><div class="rc-metric-value" style="color:var(--pos)">OK</div><div class="rc-metric-delta">2026-10</div></article><article class="rc-metric-card"><div class="rc-metric-label">FRED 镜像状态</div><div class="rc-metric-value" style="color:var(--warn)">ERROR</div><div class="rc-metric-delta">—</div></article></section></div></section><section class="report-figure" data-component-id="hero-metrics" data-component-type="metric_grid" data-component-section="hero"><div class="rf-card"><div class="rf-title">2% PCE 目标仪表盘</div><div class="rf-sub">pp = 百分点；* Nowcast，F 模型情景</div><section class="rc-metric-grid" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr))"><article class="rc-metric-card"><div class="rc-metric-label">1月F 核心 PCE 同比</div><div class="rc-metric-value" style="color:var(--neg)">3.07%</div><div class="rc-metric-delta">较上期 -0.18pp</div></article><article class="rc-metric-card"><div class="rc-metric-label">1月F 核心 PCE 环比</div><div class="rc-metric-value" style="color:var(--warn)">0.22%</div><div class="rc-metric-delta">2% 相容速度 0.17%</div></article><article class="rc-metric-card"><div class="rc-metric-label">核心 PCE 目标差距</div><div class="rc-metric-value" style="color:var(--warn)">1.07pp</div><div class="rc-metric-delta">较上期 -0.18pp</div></article><article class="rc-metric-card"><div class="rc-metric-label">10月 减速核心子项</div><div class="rc-metric-value" style="color:var(--pos)">7/8</div><div class="rc-metric-delta">非重叠 CPI 子项</div></article></section></div></section><h3 data-sec="history" data-sec-level="3">二、十二个月趋势与拐点</h3>
+<h4>第一阶段：2025 年 11 月—2026 年 2 月，通胀相对温和</h4>
+<p>核心 CPI 同比从 2.63% 缓慢降至 2.46%，核心 PCE 同比却从 2.72% 升至 2.96%。两种口径从年初就开始分化，说明不能用 CPI 的短期稳定替代 PCE 目标判断。</p>
+<h4>第二阶段：2026 年 3—5 月，能源冲击与核心扩散同时出现</h4>
+<p>3 月能源环比上涨 10.87%，总体 CPI 同比从 2.41% 升至 3.26%，5 月进一步达到 4.25%。核心 CPI 也回升，核心 PCE 同比则持续处于 3%以上。</p>
+<h4>第三阶段：2026 年 6—10 月，能源反复、核心先降温后回升</h4>
+<p>6 月能源大跌带动总体 CPI 环比转负，核心 CPI 同比在 8 月降至 2.45% 后重新回升。核心 PCE 同比在 7 月短暂降至 3.00%以下，随后重新升至 3.12%，11 月即时预测更高。</p>
+<p><strong>12 个月结论</strong>：总体 CPI 的拐点主要由能源驱动，核心 CPI 在年中出现局部改善，但核心 PCE 离 2% 目标更远。2025 年 11 月 CPI 环比因 2025 年 10 月基数缺失而留空，不用模型值伪装成 BLS 实绩。</p>
+<section class="report-figure" data-component-id="mom-history" data-component-type="line_chart" data-component-section="history"><div class="rf-card"><div class="rf-title">12 个月 CPI 环比</div><div class="rf-sub">2025-11 至 2026-10，季调，单位 %</div><figure id="mom-history-figure" class="rc-chart rc-chart-line_chart" data-chart-type="line_chart"><svg id="mom-history-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640.00 300.00" width="640.00" height="300.00" role="img" aria-labelledby="mom-history-title mom-history-desc" data-y-scale="linear" class="rc-chart-svg rc-line_chart-svg"><title id="mom-history-title">line chart</title><desc id="mom-history-desc">Static line_chart chart rendered without JavaScript.</desc><clipPath id="mom-history-clip"><rect x="54" y="38" width="574" height="230"/></clipPath><line x1="54" x2="628" y1="264.1546499477534" y2="264.1546499477534" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="267.15" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">-0.5</text><line x1="54" x2="628" y1="187.12440050371083" y2="187.12440050371083" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="190.12" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">0</text><line x1="54" x2="628" y1="110.09415105966826" y2="110.09415105966826" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="113.09" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">0.5</text><line x1="54" x2="628" y1="268" y2="268" stroke="var(--line-2)" stroke-width="0.9" class="rc-axis-line"/><line x1="54.0" x2="54.0" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="54.00" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">12月</text><line x1="168.8" x2="168.8" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="168.80" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">2月</text><line x1="283.6" x2="283.6" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="283.60" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">4月</text><line x1="398.4" x2="398.4" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="398.40" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">6月</text><line x1="513.2" x2="513.2" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="513.20" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">8月</text><line x1="628.0" x2="628.0" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="628.00" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">10月</text><line x1="54" x2="628" y1="187.12440050371083" y2="187.12440050371083" stroke="var(--ink-3)" stroke-width="1.1" class="rc-zero-axis"/><g class="rc-legend"><rect x="54" y="3" width="9" height="9" rx="2" fill="var(--accent)"/><text x="67.00" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">CPI</text><rect x="102" y="3" width="9" height="9" rx="2" fill="var(--violet)"/><text x="115.00" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">核心 CPI</text><rect x="155.2" y="3" width="9" height="9" rx="2" fill="var(--cyan)"/><text x="168.20" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">住房</text></g><g clip-path="url(#mom-history-clip)"><path d="M54.00 141.21 L111.40 160.78 L168.80 145.99 L226.20 53.86 L283.60 88.53 L341.00 114.25 L398.40 252.14 L455.80 175.72 L513.20 126.12 L570.60 87.14 L628.00 133.20" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="rc-line-segment" data-series="CPI"/><circle cx="54.0" cy="141.21437183506148" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="12月" data-y="0.298" data-value="0.298"><title>CPI: 12月, 0.3</title></circle><circle cx="111.4" cy="160.78005519384828" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="1月" data-y="0.171" data-value="0.171"><title>CPI: 1月, 0.17</title></circle><circle cx="168.8" cy="145.9902473005921" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="2月" data-y="0.267" data-value="0.267"><title>CPI: 2月, 0.27</title></circle><circle cx="226.2" cy="53.86206896551721" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="3月" data-y="0.865" data-value="0.865"><title>CPI: 3月, 0.86</title></circle><circle cx="283.6" cy="88.52568121533636" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="4月" data-y="0.64" data-value="0.64"><title>CPI: 4月, 0.64</title></circle><circle cx="341.0" cy="114.2537845296466" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="5月" data-y="0.473" data-value="0.473"><title>CPI: 5月, 0.47</title></circle><circle cx="398.4" cy="252.13793103448276" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="6月" data-y="-0.422" data-value="-0.422"><title>CPI: 6月, -0.42</title></circle><circle cx="455.79999999999995" cy="175.72392358599257" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="7月" data-y="0.074" data-value="0.074"><title>CPI: 7月, 0.07</title></circle><circle cx="513.2" cy="126.11644294402913" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="8月" data-y="0.396" data-value="0.396"><title>CPI: 8月, 0.4</title></circle><circle cx="570.6" cy="87.13913672534358" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="9月" data-y="0.649" data-value="0.649"><title>CPI: 9月, 0.65</title></circle><circle cx="628.0" cy="133.20322589288105" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="10月" data-y="0.35" data-value="0.35"><title>CPI: 10月, 0.35</title></circle><path d="M54.00 151.23 L111.40 141.68 L168.80 153.85 L226.20 156.93 L283.60 129.20 L341.00 155.08 L398.40 189.74 L455.80 154.00 L513.20 142.45 L570.60 135.51 L628.00 141.52" fill="none" stroke="var(--violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="rc-line-segment" data-series="核心 CPI"/><circle cx="54.0" cy="151.228304262787" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="12月" data-y="0.233" data-value="0.233"><title>核心 CPI: 12月, 0.23</title></circle><circle cx="111.4" cy="141.6765533317257" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="1月" data-y="0.295" data-value="0.295"><title>核心 CPI: 1月, 0.29</title></circle><circle cx="168.8" cy="153.84733274388446" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="2月" data-y="0.216" data-value="0.216"><title>核心 CPI: 2月, 0.22</title></circle><circle cx="226.2" cy="156.92854272164615" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="3月" data-y="0.196" data-value="0.196"><title>核心 CPI: 3月, 0.2</title></circle><circle cx="283.6" cy="129.19765292179082" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="4月" data-y="0.376" data-value="0.376"><title>核心 CPI: 4月, 0.38</title></circle><circle cx="341.0" cy="155.07981673498915" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="5月" data-y="0.208" data-value="0.208"><title>核心 CPI: 5月, 0.21</title></circle><circle cx="398.4" cy="189.7434289848083" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="6月" data-y="-0.017" data-value="-0.017"><title>核心 CPI: 6月, -0.02</title></circle><circle cx="455.79999999999995" cy="154.00139324277256" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="7月" data-y="0.215" data-value="0.215"><title>核心 CPI: 7月, 0.21</title></circle><circle cx="513.2" cy="142.44685582616614" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="8月" data-y="0.29" data-value="0.29"><title>核心 CPI: 8月, 0.29</title></circle><circle cx="570.6" cy="135.51413337620232" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="9月" data-y="0.335" data-value="0.335"><title>核心 CPI: 9月, 0.34</title></circle><circle cx="628.0" cy="141.52249283283766" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="10月" data-y="0.296" data-value="0.296"><title>核心 CPI: 10月, 0.3</title></circle><path d="M54.00 128.12 L111.40 153.23 L168.80 151.38 L226.20 146.14 L283.60 93.61 L341.00 138.13 L398.40 168.95 L455.80 165.71 L513.20 146.45 L570.60 126.89 L628.00 140.14" fill="none" stroke="var(--cyan)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="rc-line-segment" data-series="住房"/><circle cx="54.0" cy="128.11922942957423" r="2.8" fill="var(--cyan)" class="rc-line-point" data-series="住房" data-x="12月" data-y="0.383" data-value="0.383"><title>住房: 12月, 0.38</title></circle><circle cx="111.4" cy="153.23109074833212" r="2.8" fill="var(--cyan)" class="rc-line-point" data-series="住房" data-x="1月" data-y="0.22" data-value="0.22"><title>住房: 1月, 0.22</title></circle><circle cx="168.8" cy="151.3823647616751" r="2.8" fill="var(--cyan)" class="rc-line-point" data-series="住房" data-x="2月" data-y="0.232" data-value="0.232"><title>住房: 2月, 0.23</title></circle><circle cx="226.2" cy="146.1443077994802" r="2.8" fill="var(--cyan)" class="rc-line-point" data-series="住房" data-x="3月" data-y="0.266" data-value="0.266"><title>住房: 3月, 0.27</title></circle><circle cx="283.6" cy="93.60967767864318" r="2.8" fill="var(--cyan)" class="rc-line-point" data-series="住房" data-x="4月" data-y="0.607" data-value="0.607"><title>住房: 4月, 0.61</title></circle><circle cx="341.0" cy="138.13316185729977" r="2.8" fill="var(--cyan)" class="rc-line-point" data-series="住房" data-x="5月" data-y="0.318" data-value="0.318"><title>住房: 5月, 0.32</title></circle><circle cx="398.4" cy="168.9452616349168" r="2.8" fill="var(--cyan)" class="rc-line-point" data-series="住房" data-x="6月" data-y="0.118" data-value="0.118"><title>住房: 6月, 0.12</title></circle><circle cx="455.79999999999995" cy="165.709991158267" r="2.8" fill="var(--cyan)" class="rc-line-point" data-series="住房" data-x="7月" data-y="0.139" data-value="0.139"><title>住房: 7月, 0.14</title></circle><circle cx="513.2" cy="146.45242879725635" r="2.8" fill="var(--cyan)" class="rc-line-point" data-series="住房" data-x="8月" data-y="0.264" data-value="0.264"><title>住房: 8月, 0.26</title></circle><circle cx="570.6" cy="126.88674543846955" r="2.8" fill="var(--cyan)" class="rc-line-point" data-series="住房" data-x="9月" data-y="0.391" data-value="0.391"><title>住房: 9月, 0.39</title></circle><circle cx="628.0" cy="140.13594834284487" r="2.8" fill="var(--cyan)" class="rc-line-point" data-series="住房" data-x="10月" data-y="0.305" data-value="0.305"><title>住房: 10月, 0.3</title></circle></g></svg></figure><div class="rf-cap">缺失月份保持断线，不用前值或 Nowcast 填补。</div></div></section><section class="report-figure" data-component-id="yoy-history" data-component-type="line_chart" data-component-section="history"><div class="rf-card"><div class="rf-title">12 个月 CPI 同比</div><div class="rf-sub">未季调；缺基期的月份留空</div><figure id="yoy-history-figure" class="rc-chart rc-chart-line_chart" data-chart-type="line_chart"><svg id="yoy-history-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640.00 300.00" width="640.00" height="300.00" role="img" aria-labelledby="yoy-history-title yoy-history-desc" data-y-scale="linear" class="rc-chart-svg rc-line_chart-svg"><title id="yoy-history-title">line chart</title><desc id="yoy-history-desc">Static line_chart chart rendered without JavaScript.</desc><clipPath id="yoy-history-clip"><rect x="54" y="38" width="574" height="230"/></clipPath><line x1="54" x2="628" y1="252.13793103448276" y2="252.13793103448276" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="255.14" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">2</text><line x1="54" x2="628" y1="163.9761426534398" y2="163.9761426534398" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="166.98" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">3</text><line x1="54" x2="628" y1="75.81435427239691" y2="75.81435427239691" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="78.81" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">4</text><line x1="54" x2="628" y1="268" y2="268" stroke="var(--line-2)" stroke-width="0.9" class="rc-axis-line"/><line x1="54.0" x2="54.0" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="54.00" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">11月</text><line x1="168.8" x2="168.8" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="168.80" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">1月</text><line x1="283.6" x2="283.6" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="283.60" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">3月</text><line x1="398.4" x2="398.4" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="398.40" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">5月</text><line x1="513.2" x2="513.2" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="513.20" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">7月</text><line x1="628.0" x2="628.0" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="628.00" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">9月</text><g class="rc-legend"><rect x="54" y="3" width="9" height="9" rx="2" fill="var(--accent)"/><text x="67.00" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">CPI</text><rect x="102" y="3" width="9" height="9" rx="2" fill="var(--violet)"/><text x="115.00" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">核心 CPI</text></g><g clip-path="url(#yoy-history-clip)"><path d="M54.00 187.34 L111.40 192.45 L168.80 218.11 L226.20 215.64 L283.60 141.41 L341.00 92.48 L398.40 53.86 L455.80 117.16 L513.20 131.80 L570.60 128.98 L628.00 98.91" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="rc-line-segment" data-series="CPI"/><circle cx="54.0" cy="187.33901657441623" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="11月" data-y="2.735" data-value="2.735"><title>CPI: 11月, 2.73</title></circle><circle cx="111.4" cy="192.45240030051667" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="12月" data-y="2.677" data-value="2.677"><title>CPI: 12月, 2.68</title></circle><circle cx="168.8" cy="218.10748071940017" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="1月" data-y="2.386" data-value="2.386"><title>CPI: 1月, 2.39</title></circle><circle cx="226.2" cy="215.63895064473098" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="2月" data-y="2.414" data-value="2.414"><title>CPI: 2月, 2.41</title></circle><circle cx="283.6" cy="141.40672482789287" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="3月" data-y="3.256" data-value="3.256"><title>CPI: 3月, 3.26</title></circle><circle cx="341.0" cy="92.47693227641403" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="4月" data-y="3.811" data-value="3.811"><title>CPI: 4月, 3.81</title></circle><circle cx="398.4" cy="53.86206896551724" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="5月" data-y="4.249" data-value="4.249"><title>CPI: 5月, 4.25</title></circle><circle cx="455.79999999999995" cy="117.16223302310601" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="6月" data-y="3.531" data-value="3.531"><title>CPI: 6月, 3.53</title></circle><circle cx="513.2" cy="131.79708989435915" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="7月" data-y="3.365" data-value="3.365"><title>CPI: 7月, 3.37</title></circle><circle cx="570.6" cy="128.9759126661658" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="8月" data-y="3.397" data-value="3.397"><title>CPI: 8月, 3.4</title></circle><circle cx="628.0" cy="98.91274282823014" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="9月" data-y="3.738" data-value="3.738"><title>CPI: 9月, 3.74</title></circle><path d="M54.00 196.33 L111.40 195.80 L168.80 207.70 L226.20 211.85 L283.60 199.68 L341.00 186.02 L398.40 177.11 L455.80 199.77 L513.20 210.00 L570.60 212.82 L628.00 202.41" fill="none" stroke="var(--violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="rc-line-segment" data-series="核心 CPI"/><circle cx="54.0" cy="196.33151898928259" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="11月" data-y="2.633" data-value="2.633"><title>核心 CPI: 11月, 2.63</title></circle><circle cx="111.4" cy="195.80254825899635" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="12月" data-y="2.639" data-value="2.639"><title>核心 CPI: 12月, 2.64</title></circle><circle cx="168.8" cy="207.70438969043713" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="1月" data-y="2.504" data-value="2.504"><title>核心 CPI: 1月, 2.5</title></circle><circle cx="226.2" cy="211.84799374434616" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="2月" data-y="2.457" data-value="2.457"><title>核心 CPI: 2月, 2.46</title></circle><circle cx="283.6" cy="199.6816669477622" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="3月" data-y="2.595" data-value="2.595"><title>核心 CPI: 3月, 2.6</title></circle><circle cx="341.0" cy="186.01658974870054" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="4月" data-y="2.75" data-value="2.75"><title>核心 CPI: 4月, 2.75</title></circle><circle cx="398.4" cy="177.11224912221525" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="5月" data-y="2.851" data-value="2.851"><title>核心 CPI: 5月, 2.85</title></circle><circle cx="455.79999999999995" cy="199.76982873614327" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="6月" data-y="2.594" data-value="2.594"><title>核心 CPI: 6月, 2.59</title></circle><circle cx="513.2" cy="209.9965961883442" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="7月" data-y="2.478" data-value="2.478"><title>核心 CPI: 7月, 2.48</title></circle><circle cx="570.6" cy="212.8177734165376" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="8月" data-y="2.446" data-value="2.446"><title>核心 CPI: 8月, 2.45</title></circle><circle cx="628.0" cy="202.41468238757454" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="9月" data-y="2.564" data-value="2.564"><title>核心 CPI: 9月, 2.56</title></circle></g><line x1="54" x2="628" y1="252.13793103448276" y2="252.13793103448276" stroke="var(--cyan)" stroke-width="1.1" stroke-dasharray="5 4" class="rc-reference-line" data-axis="y" data-value="2.0"/><text x="624.00" y="248.14" text-anchor="end" fill="var(--ink-2)" font-size="10" class="rc-reference-label">2% PCE 目标（参照）</text></svg></figure><div class="rf-cap">CPI 不是联储目标口径，2% 线仅作尺度参照。</div></div></section><section class="report-figure" data-component-id="energy-history" data-component-type="line_chart" data-component-section="history"><div class="rf-card"><div class="rf-title">能源与总体 CPI 环比</div><div class="rf-sub">季调，单位 %</div><figure id="energy-history-figure" class="rc-chart rc-chart-line_chart" data-chart-type="line_chart"><svg id="energy-history-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640.00 300.00" width="640.00" height="300.00" role="img" aria-labelledby="energy-history-title energy-history-desc" data-y-scale="linear" class="rc-chart-svg rc-line_chart-svg"><title id="energy-history-title">line chart</title><desc id="energy-history-desc">Static line_chart chart rendered without JavaScript.</desc><clipPath id="energy-history-clip"><rect x="54" y="38" width="574" height="230"/></clipPath><line x1="54" x2="628" y1="243.6029961145309" y2="243.6029961145309" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="246.60" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">-5</text><line x1="54" x2="628" y1="183.8345442941398" y2="183.8345442941398" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="186.83" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">0</text><line x1="54" x2="628" y1="124.06609247374865" y2="124.06609247374865" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="127.07" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">5</text><line x1="54" x2="628" y1="64.29764065335755" y2="64.29764065335755" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="67.30" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">10</text><line x1="54" x2="628" y1="268" y2="268" stroke="var(--line-2)" stroke-width="0.9" class="rc-axis-line"/><line x1="54.0" x2="54.0" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="54.00" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">12月</text><line x1="168.8" x2="168.8" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="168.80" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">2月</text><line x1="283.6" x2="283.6" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="283.60" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">4月</text><line x1="398.4" x2="398.4" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="398.40" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">6月</text><line x1="513.2" x2="513.2" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="513.20" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">8月</text><line x1="628.0" x2="628.0" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="628.00" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">10月</text><line x1="54" x2="628" y1="183.8345442941398" y2="183.8345442941398" stroke="var(--ink-3)" stroke-width="1.1" class="rc-zero-axis"/><g class="rc-legend"><rect x="54" y="3" width="9" height="9" rx="2" fill="var(--accent)"/><text x="67.00" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">能源</text><rect x="102" y="3" width="9" height="9" rx="2" fill="var(--violet)"/><text x="115.00" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">CPI</text></g><g clip-path="url(#energy-history-clip)"><path d="M54.00 179.73 L111.40 201.36 L168.80 176.24 L226.20 53.86 L283.60 138.31 L341.00 137.41 L398.40 252.14 L455.80 201.57 L513.20 158.77 L570.60 121.72 L628.00 175.48" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="rc-line-segment" data-series="能源"/><circle cx="54.0" cy="179.73442849926096" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="能源" data-x="12月" data-y="0.343" data-value="0.343"><title>能源: 12月, 0.34</title></circle><circle cx="111.4" cy="201.35865436787844" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="能源" data-x="1月" data-y="-1.466" data-value="-1.466"><title>能源: 1月, -1.47</title></circle><circle cx="168.8" cy="176.24395091295008" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="能源" data-x="2月" data-y="0.635" data-value="0.635"><title>能源: 2月, 0.64</title></circle><circle cx="226.2" cy="53.86206896551724" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="能源" data-x="3月" data-y="10.873" data-value="10.873"><title>能源: 3月, 10.87</title></circle><circle cx="283.6" cy="138.3148913877299" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="能源" data-x="4月" data-y="3.808" data-value="3.808"><title>能源: 4月, 3.81</title></circle><circle cx="341.0" cy="137.40641092005993" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="能源" data-x="5月" data-y="3.884" data-value="3.884"><title>能源: 5月, 3.88</title></circle><circle cx="398.4" cy="252.13793103448276" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="能源" data-x="6月" data-y="-5.714" data-value="-5.714"><title>能源: 6月, -5.71</title></circle><circle cx="455.79999999999995" cy="201.57382079443187" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="能源" data-x="7月" data-y="-1.484" data-value="-1.484"><title>能源: 7月, -1.48</title></circle><circle cx="513.2" cy="158.76765560066775" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="能源" data-x="8月" data-y="2.097" data-value="2.097"><title>能源: 8月, 2.1</title></circle><circle cx="570.6" cy="121.72316916238933" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="能源" data-x="9月" data-y="5.196" data-value="5.196"><title>能源: 9月, 5.2</title></circle><circle cx="628.0" cy="175.4789147296491" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="能源" data-x="10月" data-y="0.699" data-value="0.699"><title>能源: 10月, 0.7</title></circle><path d="M54.00 180.27 L111.40 181.79 L168.80 180.64 L226.20 173.49 L283.60 176.18 L341.00 178.18 L398.40 188.88 L455.80 182.95 L513.20 179.10 L570.60 176.08 L628.00 179.65" fill="none" stroke="var(--violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="rc-line-segment" data-series="CPI"/><circle cx="54.0" cy="180.27234456564446" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="CPI" data-x="12月" data-y="0.298" data-value="0.298"><title>CPI: 12月, 0.3</title></circle><circle cx="111.4" cy="181.7904632418824" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="CPI" data-x="1月" data-y="0.171" data-value="0.171"><title>CPI: 1月, 0.17</title></circle><circle cx="168.8" cy="180.6429089669309" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="CPI" data-x="2月" data-y="0.267" data-value="0.267"><title>CPI: 2月, 0.27</title></circle><circle cx="226.2" cy="173.49460212921213" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="CPI" data-x="3月" data-y="0.865" data-value="0.865"><title>CPI: 3月, 0.86</title></circle><circle cx="283.6" cy="176.1841824611297" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="CPI" data-x="4月" data-y="0.64" data-value="0.64"><title>CPI: 4月, 0.64</title></circle><circle cx="341.0" cy="178.18044875193078" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="CPI" data-x="5月" data-y="0.473" data-value="0.473"><title>CPI: 5月, 0.47</title></circle><circle cx="398.4" cy="188.87900162778078" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="CPI" data-x="6月" data-y="-0.422" data-value="-0.422"><title>CPI: 6月, -0.42</title></circle><circle cx="455.79999999999995" cy="182.949971207198" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="CPI" data-x="7月" data-y="0.074" data-value="0.074"><title>CPI: 7月, 0.07</title></circle><circle cx="513.2" cy="179.1008829099648" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="CPI" data-x="8月" data-y="0.396" data-value="0.396"><title>CPI: 8月, 0.4</title></circle><circle cx="570.6" cy="176.076599247853" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="CPI" data-x="9月" data-y="0.649" data-value="0.649"><title>CPI: 9月, 0.65</title></circle><circle cx="628.0" cy="179.65075266671238" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="CPI" data-x="10月" data-y="0.35" data-value="0.35"><title>CPI: 10月, 0.35</title></circle></g></svg></figure><div class="rf-cap">能源解释总体波动，核心 PCE 决定目标差距。</div></div></section><h3 data-sec="pce_target" data-sec-level="3">三、以 2% PCE 为目标：到底在靠近还是远离</h3>
+<h4>1. 同比目标差距仍在扩大</h4>
+<p>核心 PCE 同比目标差距从 2025 年 11 月的约 0.72 个百分点，扩大到 2026 年 9 月的约 1.12 个百分点；11 月即时预测对应约 1.32 个百分点。总体 PCE 的差距更大，主要受能源影响。</p>
+<p>因此，当前不能写“通胀正在回到 2%”，只能写“部分月度动能较年内高点降温，但同比目标差距仍大”。</p>
+<h4>2. 月度动能在改善，但仍高于目标相容速度</h4>
+<p>若要让价格指数以 2% 的年速度增长，月均复合增速约为 <strong>0.165%</strong>。11 月核心 PCE 环比预测为 0.26%，约为目标相容速度的 1.6 倍；12 月和 1 月基准假设为 0.24%、0.22%，仍分别约为 1.5 倍和 1.3 倍。</p>
+<p>这解释了为什么“环比降温”与“联储仍需收紧”并不矛盾：<strong>降温只是速度变慢，尚未慢到与 2% 相容。</strong></p>
+<h4>3. 目标缺口预计在 12 月后收窄，但三个月内不会闭合</h4>
+<p>基准预测核心 PCE 同比为 11 月 3.32%、12 月 3.25%、1 月 3.07%。目标差距从 1.32 个百分点收窄到 1.07 个百分点，方向改善，但水平仍高。</p>
+<p>即使在较快降温情景下，1 月核心 PCE 同比仍约 2.93%。因此，未来三个月的重点不是“何时回到 2%”，而是“缺口是否持续收窄、月度增速是否进一步靠近 0.165%”。</p>
+<section class="report-figure" data-component-id="pce-yoy-history" data-component-type="line_chart" data-component-section="pce_target"><div class="rf-card"><div class="rf-title">PCE 与核心 PCE 同比对照 2% 目标</div><div class="rf-sub">BEA 实绩，2025-11 至 2026-09，单位 %</div><figure id="pce-yoy-history-figure" class="rc-chart rc-chart-line_chart" data-chart-type="line_chart"><svg id="pce-yoy-history-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640.00 300.00" width="640.00" height="300.00" role="img" aria-labelledby="pce-yoy-history-title pce-yoy-history-desc" data-y-scale="linear" class="rc-chart-svg rc-line_chart-svg"><title id="pce-yoy-history-title">line chart</title><desc id="pce-yoy-history-desc">Static line_chart chart rendered without JavaScript.</desc><clipPath id="pce-yoy-history-clip"><rect x="54" y="38" width="574" height="230"/></clipPath><line x1="54" x2="628" y1="252.13793103448276" y2="252.13793103448276" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="255.14" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">2</text><line x1="54" x2="628" y1="143.37443017383242" y2="143.37443017383242" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="146.37" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">3</text><line x1="54" x2="628" y1="268" y2="268" stroke="var(--line-2)" stroke-width="0.9" class="rc-axis-line"/><line x1="54.0" x2="54.0" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="54.00" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">11月</text><line x1="168.8" x2="168.8" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="168.80" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">1月</text><line x1="283.6" x2="283.6" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="283.60" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">3月</text><line x1="398.4" x2="398.4" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="398.40" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">5月</text><line x1="513.2" x2="513.2" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="513.20" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">7月</text><line x1="628.0" x2="628.0" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="628.00" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">9月</text><g class="rc-legend"><rect x="54" y="3" width="9" height="9" rx="2" fill="var(--accent)"/><text x="67.00" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">PCE</text><rect x="102" y="3" width="9" height="9" rx="2" fill="var(--violet)"/><text x="115.00" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">核心 PCE</text></g><g clip-path="url(#pce-yoy-history-clip)"><path d="M54.00 174.92 L111.40 167.63 L168.80 172.96 L226.20 165.02 L283.60 103.68 L341.00 80.94 L398.40 53.86 L455.80 94.10 L513.20 102.81 L570.60 95.08 L628.00 72.79" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="rc-line-segment" data-series="PCE"/><circle cx="54.0" cy="174.91584542342105" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="PCE" data-x="11月" data-y="2.71" data-value="2.71"><title>PCE: 11月, 2.71</title></circle><circle cx="111.4" cy="167.62869086575745" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="PCE" data-x="12月" data-y="2.777" data-value="2.777"><title>PCE: 12月, 2.78</title></circle><circle cx="168.8" cy="172.9581024079293" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="PCE" data-x="1月" data-y="2.728" data-value="2.728"><title>PCE: 1月, 2.73</title></circle><circle cx="226.2" cy="165.01836684510187" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="PCE" data-x="2月" data-y="2.801" data-value="2.801"><title>PCE: 2月, 2.8</title></circle><circle cx="283.6" cy="103.67575235969505" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="PCE" data-x="3月" data-y="3.365" data-value="3.365"><title>PCE: 3月, 3.37</title></circle><circle cx="341.0" cy="80.94418067981917" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="PCE" data-x="4月" data-y="3.574" data-value="3.574"><title>PCE: 4月, 3.57</title></circle><circle cx="398.4" cy="53.86206896551724" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="PCE" data-x="5月" data-y="3.823" data-value="3.823"><title>PCE: 5月, 3.82</title></circle><circle cx="455.79999999999995" cy="94.10456428395787" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="PCE" data-x="6月" data-y="3.453" data-value="3.453"><title>PCE: 6月, 3.45</title></circle><circle cx="513.2" cy="102.80564435280985" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="PCE" data-x="7月" data-y="3.373" data-value="3.373"><title>PCE: 7月, 3.37</title></circle><circle cx="570.6" cy="95.08343579170369" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="PCE" data-x="8月" data-y="3.444" data-value="3.444"><title>PCE: 8月, 3.44</title></circle><circle cx="628.0" cy="72.78691811527037" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="PCE" data-x="9月" data-y="3.649" data-value="3.649"><title>PCE: 9月, 3.65</title></circle><path d="M54.00 173.72 L111.40 157.30 L168.80 150.12 L226.20 147.83 L283.60 131.95 L341.00 134.24 L398.40 125.75 L455.80 138.92 L513.20 143.92 L570.60 139.68 L628.00 130.21" fill="none" stroke="var(--violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="rc-line-segment" data-series="核心 PCE"/><circle cx="54.0" cy="173.71944691395387" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 PCE" data-x="11月" data-y="2.721" data-value="2.721"><title>核心 PCE: 11月, 2.72</title></circle><circle cx="111.4" cy="157.2961582839957" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 PCE" data-x="12月" data-y="2.872" data-value="2.872"><title>核心 PCE: 12月, 2.87</title></circle><circle cx="168.8" cy="150.11776722719276" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 PCE" data-x="1月" data-y="2.938" data-value="2.938"><title>核心 PCE: 1月, 2.94</title></circle><circle cx="226.2" cy="147.8337337091191" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 PCE" data-x="2月" data-y="2.959" data-value="2.959"><title>核心 PCE: 2月, 2.96</title></circle><circle cx="283.6" cy="131.95426258346416" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 PCE" data-x="3月" data-y="3.105" data-value="3.105"><title>核心 PCE: 3月, 3.1</title></circle><circle cx="341.0" cy="134.23829610153783" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 PCE" data-x="4月" data-y="3.084" data-value="3.084"><title>核心 PCE: 4月, 3.08</title></circle><circle cx="398.4" cy="125.75474303440708" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 PCE" data-x="5月" data-y="3.162" data-value="3.162"><title>核心 PCE: 5月, 3.16</title></circle><circle cx="455.79999999999995" cy="138.9151266385458" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 PCE" data-x="6月" data-y="3.041" data-value="3.041"><title>核心 PCE: 6月, 3.04</title></circle><circle cx="513.2" cy="143.91824767813569" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 PCE" data-x="7月" data-y="2.995" data-value="2.995"><title>核心 PCE: 7月, 3</title></circle><circle cx="570.6" cy="139.67647114457037" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 PCE" data-x="8月" data-y="3.034" data-value="3.034"><title>核心 PCE: 8月, 3.03</title></circle><circle cx="628.0" cy="130.21404656969375" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 PCE" data-x="9月" data-y="3.121" data-value="3.121"><title>核心 PCE: 9月, 3.12</title></circle></g><line x1="54" x2="628" y1="252.13793103448276" y2="252.13793103448276" stroke="var(--cyan)" stroke-width="1.1" stroke-dasharray="5 4" class="rc-reference-line" data-axis="y" data-value="2.0"/><text x="624.00" y="248.14" text-anchor="end" fill="var(--ink-2)" font-size="10" class="rc-reference-label">2% 目标</text></svg></figure><div class="rf-cap">核心 PCE 从 2.72% 到 3.12%，窗口目标差距变化 +0.40pp。</div></div></section><section class="report-figure" data-component-id="pce-target-gap" data-component-type="bar_chart" data-component-section="pce_target"><div class="rf-card"><div class="rf-title">距 2% 目标的同比缺口</div><div class="rf-sub">PCE 同比减 2%，单位：百分点</div><figure id="pce-target-gap-figure" class="rc-chart rc-chart-bar_chart" data-chart-type="bar_chart"><svg id="pce-target-gap-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640.00 180.00" width="640.00" height="180.00" role="img" aria-labelledby="pce-target-gap-title pce-target-gap-desc" data-y-scale="linear" class="rc-chart-svg rc-bar_chart-svg"><title id="pce-target-gap-title">bar chart</title><desc id="pce-target-gap-desc">Static bar_chart chart rendered without JavaScript.</desc><clipPath id="pce-target-gap-clip"><rect x="54" y="38" width="574" height="110"/></clipPath><line x1="54" x2="628" y1="140.41379310344828" y2="140.41379310344828" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="143.41" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">0</text><line x1="54" x2="628" y1="88.02286149742807" y2="88.02286149742807" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="91.02" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">1</text><text x="111.40" y="165.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">9月</text><text x="226.20" y="165.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">10月*</text><text x="341.00" y="165.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">11月*</text><text x="455.80" y="165.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">12月F</text><text x="570.60" y="165.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">1月F</text><line x1="54" x2="628" y1="140.41379310344828" y2="140.41379310344828" stroke="var(--ink-3)" stroke-width="1.1" class="rc-zero-axis"/><g class="rc-legend"><rect x="54" y="3" width="9" height="9" rx="2" fill="var(--accent)"/><text x="67.00" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">PCE 缺口</text><rect x="107.2" y="3" width="9" height="9" rx="2" fill="var(--violet)"/><text x="120.20" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">核心 PCE 缺口</text></g><g clip-path="url(#pce-target-gap-clip)"><rect x="67.776" y="54.02114688512097" width="43.624" height="86.39264621832731" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-positive" data-series="PCE 缺口" data-category="9月" data-value="1.649"><title>9月 / PCE 缺口: 1.65</title></rect><rect x="111.4" y="81.68355877309963" width="43.624" height="58.73023433034865" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive" data-series="核心 PCE 缺口" data-category="9月" data-value="1.121"><title>9月 / 核心 PCE 缺口: 1.12</title></rect><rect x="182.57600000000002" y="45.58620689655173" width="43.624" height="94.82758620689656" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-positive" data-series="PCE 缺口" data-category="10月*" data-value="1.81"><title>10月* / PCE 缺口: 1.81</title></rect><rect x="226.20000000000002" y="77.02076586016383" width="43.624" height="63.39302724328445" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive" data-series="核心 PCE 缺口" data-category="10月*" data-value="1.21"><title>10月* / 核心 PCE 缺口: 1.21</title></rect><rect x="297.37600000000003" y="47.15793484473234" width="43.624" height="93.25585825871595" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-positive" data-series="PCE 缺口" data-category="11月*" data-value="1.7799999999999998"><title>11月* / PCE 缺口: 1.78</title></rect><rect x="341.0" y="71.25776338350164" width="43.624" height="69.15602971994664" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive" data-series="核心 PCE 缺口" data-category="11月*" data-value="1.3199999999999998"><title>11月* / 核心 PCE 缺口: 1.32</title></rect><rect x="412.176" y="55.540483901695566" width="43.624" height="84.87330920175272" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-positive" data-series="PCE 缺口" data-category="12月F" data-value="1.62"><title>12月F / PCE 缺口: 1.62</title></rect><rect x="455.79999999999995" y="75.13469232234712" width="43.624" height="65.27910078110116" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive" data-series="核心 PCE 缺口" data-category="12月F" data-value="1.246"><title>12月F / 核心 PCE 缺口: 1.25</title></rect><rect x="526.976" y="62.246523147266146" width="43.624" height="78.16726995618214" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-positive" data-series="PCE 缺口" data-category="1月F" data-value="1.492"><title>1月F / PCE 缺口: 1.49</title></rect><rect x="570.6" y="84.56506001143075" width="43.624" height="55.84873309201754" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive" data-series="核心 PCE 缺口" data-category="1月F" data-value="1.0659999999999998"><title>1月F / 核心 PCE 缺口: 1.07</title></rect></g></svg></figure><div class="rf-cap">最新核心 PCE 目标差距为 1.07pp，较上期 -0.18pp。</div></div></section><section class="report-figure" data-component-id="pce-target-mom" data-component-type="line_chart" data-component-section="pce_target"><div class="rf-card"><div class="rf-title">核心 PCE 月度动能与 2% 相容速度</div><div class="rf-sub">目标相容月增速约 0.165%</div><figure id="pce-target-mom-figure" class="rc-chart rc-chart-line_chart" data-chart-type="line_chart"><svg id="pce-target-mom-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640.00 300.00" width="640.00" height="300.00" role="img" aria-labelledby="pce-target-mom-title pce-target-mom-desc" data-y-scale="linear" class="rc-chart-svg rc-line_chart-svg"><title id="pce-target-mom-title">line chart</title><desc id="pce-target-mom-desc">Static line_chart chart rendered without JavaScript.</desc><clipPath id="pce-target-mom-clip"><rect x="54" y="38" width="574" height="230"/></clipPath><line x1="54" x2="628" y1="201.43379836799156" y2="201.43379836799156" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="204.43" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">0.2</text><line x1="54" x2="628" y1="125.75598841800468" y2="125.75598841800468" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="128.76" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">0.3</text><line x1="54" x2="628" y1="50.07817846801788" y2="50.07817846801788" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="53.08" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">0.4</text><line x1="54" x2="628" y1="268" y2="268" stroke="var(--line-2)" stroke-width="0.9" class="rc-axis-line"/><line x1="54.0" x2="54.0" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="54.00" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">11月</text><line x1="177.0" x2="177.0" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="177.00" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">2月</text><line x1="300.0" x2="300.0" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="300.00" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">5月</text><line x1="423.0" x2="423.0" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="423.00" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">8月</text><line x1="546.0" x2="546.0" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="546.00" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">11月*</text><line x1="628.0" x2="628.0" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="628.00" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">1月F</text><g class="rc-legend"><rect x="54" y="3" width="9" height="9" rx="2" fill="var(--accent)"/><text x="67.00" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">核心 PCE 环比·实绩</text><rect x="144.4" y="3" width="9" height="9" rx="2" fill="var(--violet)"/><text x="157.40" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">核心 PCE 环比·预测</text></g><g clip-path="url(#pce-target-mom-clip)"><path d="M54.00 234.73 L95.00 113.65 L136.00 53.86 L177.00 98.51 L218.00 159.05 L259.00 138.62 L300.00 118.19 L341.00 252.14 L382.00 248.35 L423.00 154.51 L464.00 112.89" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="rc-line-segment" data-series="核心 PCE 环比·实绩"/><circle cx="54.0" cy="234.7320347459858" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="核心 PCE 环比·实绩" data-x="11月" data-y="0.156" data-value="0.156"><title>核心 PCE 环比·实绩: 11月, 0.16</title></circle><circle cx="95.0" cy="113.64753882600681" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="核心 PCE 环比·实绩" data-x="12月" data-y="0.316" data-value="0.316"><title>核心 PCE 环比·实绩: 12月, 0.32</title></circle><circle cx="136.0" cy="53.86206896551721" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="核心 PCE 环比·实绩" data-x="1月" data-y="0.395" data-value="0.395"><title>核心 PCE 环比·实绩: 1月, 0.4</title></circle><circle cx="177.0" cy="98.51197683600944" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="核心 PCE 环比·实绩" data-x="2月" data-y="0.336" data-value="0.336"><title>核心 PCE 环比·实绩: 2月, 0.34</title></circle><circle cx="218.0" cy="159.05422479599895" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="核心 PCE 环比·实绩" data-x="3月" data-y="0.256" data-value="0.256"><title>核心 PCE 环比·实绩: 3月, 0.26</title></circle><circle cx="259.0" cy="138.6212161095025" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="核心 PCE 环比·实绩" data-x="4月" data-y="0.283" data-value="0.283"><title>核心 PCE 环比·实绩: 4月, 0.28</title></circle><circle cx="300.0" cy="118.18820742300605" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="核心 PCE 环比·实绩" data-x="5月" data-y="0.31" data-value="0.31"><title>核心 PCE 环比·实绩: 5月, 0.31</title></circle><circle cx="341.0" cy="252.13793103448276" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="核心 PCE 环比·实绩" data-x="6月" data-y="0.133" data-value="0.133"><title>核心 PCE 环比·实绩: 6月, 0.13</title></circle><circle cx="382.0" cy="248.3540405369834" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="核心 PCE 环比·实绩" data-x="7月" data-y="0.138" data-value="0.138"><title>核心 PCE 环比·实绩: 7月, 0.14</title></circle><circle cx="423.0" cy="154.5135561989997" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="核心 PCE 环比·实绩" data-x="8月" data-y="0.262" data-value="0.262"><title>核心 PCE 环比·实绩: 8月, 0.26</title></circle><circle cx="464.0" cy="112.89076072650695" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="核心 PCE 环比·实绩" data-x="9月" data-y="0.317" data-value="0.317"><title>核心 PCE 环比·实绩: 9月, 0.32</title></circle><path d="M464.00 112.89 L505.00 148.46 L546.00 156.03 L587.00 171.16 L628.00 186.30" fill="none" stroke="var(--violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="rc-line-segment" data-series="核心 PCE 环比·预测"/><circle cx="464.0" cy="112.89076072650695" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 PCE 环比·预测" data-x="9月" data-y="0.317" data-value="0.317"><title>核心 PCE 环比·预测: 9月, 0.32</title></circle><circle cx="505.0" cy="148.45933140300076" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 PCE 环比·预测" data-x="10月*" data-y="0.27" data-value="0.27"><title>核心 PCE 环比·预测: 10月*, 0.27</title></circle><circle cx="546.0" cy="156.02711239799947" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 PCE 环比·预测" data-x="11月*" data-y="0.26" data-value="0.26"><title>核心 PCE 环比·预测: 11月*, 0.26</title></circle><circle cx="587.0" cy="171.16267438799684" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 PCE 环比·预测" data-x="12月F" data-y="0.24" data-value="0.24"><title>核心 PCE 环比·预测: 12月F, 0.24</title></circle><circle cx="628.0" cy="186.29823637799421" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 PCE 环比·预测" data-x="1月F" data-y="0.22" data-value="0.22"><title>核心 PCE 环比·预测: 1月F, 0.22</title></circle></g><line x1="54" x2="628" y1="227.76967623058698" y2="227.76967623058698" stroke="var(--cyan)" stroke-width="1.1" stroke-dasharray="5 4" class="rc-reference-line" data-axis="y" data-value="0.1652"/><text x="624.00" y="223.77" text-anchor="end" fill="var(--ink-2)" font-size="10" class="rc-reference-label">2% 相容月度速度</text></svg></figure><div class="rf-cap">实绩、Nowcast 和模型情景分段标记；预测不覆盖已公布实绩。</div></div></section><h3 data-sec="marginal" data-sec-level="3">四、边际变化一：10 月相对 9 月发生了什么</h3>
+<p>这一节看的是“变化的变化”：10 月环比减去 9 月环比，单位为百分点。它回答价格压力正在增强还是减弱，而不是价格水平高低。</p>
+<h4>总量减速，核心几乎原地踏步</h4>
+<p>10 月总体 CPI 环比显著低于 9 月，主要因为能源涨幅收窄。核心 CPI 环比只小幅下降，说明总体改善没有等比例传导到核心。</p>
+<p>服务剔除租金和交通服务是反向变化的关键：它们的 10 月环比高于 9 月。Waller 随后特别指出核心商品和市场化核心非住房服务的重要性上升，说明他关注的并不是单一 CPI 总项。</p>
+<h4>单项广度改善，但聚合项尚未确认</h4>
+<p>八个可比核心子项中，有七个在 10 月减速，只有医疗服务小幅加速。新车、二手车、租金、OER、外出住宿、机票和汽车维修均低于各自 9 月环比。</p>
+<p>这与服务剔除租金加速并不矛盾：机票、汽车维修和外出住宿减速，但交通服务整体加速，说明未单独拆出的交通服务类别及其他服务提供了新增拉动。<strong>边际上更像上涨来源轮换，而不是所有服务同步变强。</strong></p>
+<h4>拐点确认需要连续性</h4>
+<p>要把局部降温升级为核心通胀拐点，至少需要看到服务剔除租金连续两个月回到 0.25%或以下，同时核心 PCE 环比进一步向 0.165%靠近。当前只满足部分 CPI 子项改善，尚未满足 PCE 目标条件。</p>
+<section class="report-figure" data-component-id="latest-marginal" data-component-type="diverging_bar" data-component-section="marginal"><div class="rf-card"><div class="rf-title">10月 环比相对 9月 的变化</div><div class="rf-sub">单位：百分点；正值=加速，负值=减速</div><figure id="latest-marginal-figure" class="rc-chart rc-chart-diverging_bar" data-chart-type="diverging_bar"><svg id="latest-marginal-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640.00 598.00" width="640.00" height="598.00" role="img" aria-labelledby="latest-marginal-title latest-marginal-desc" data-y-scale="linear" class="rc-chart-svg rc-diverging_bar-svg"><title id="latest-marginal-title">diverging bar</title><desc id="latest-marginal-desc">Static diverging_bar chart rendered without JavaScript.</desc><clipPath id="latest-marginal-clip"><rect x="91.0" y="18" width="537.0" height="548"/></clipPath><line x1="289.6610383828992" x2="289.6610383828992" y1="18" y2="566" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="289.66" y="583.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">-5</text><line x1="554.1023924802137" x2="554.1023924802137" y1="18" y2="566" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="554.10" y="583.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">0</text><text x="83.00" y="36.22" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">CPI</text><text x="83.00" y="66.67" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">核心 CPI</text><text x="83.00" y="97.11" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">能源</text><text x="83.00" y="127.56" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">汽油</text><text x="83.00" y="158.00" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">食品</text><text x="83.00" y="188.44" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">外出就餐</text><text x="83.00" y="218.89" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">核心商品</text><text x="83.00" y="249.33" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">二手车</text><text x="83.00" y="279.78" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">住房</text><text x="83.00" y="310.22" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">主要住宅租金</text><text x="83.00" y="340.67" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">房东等价租金</text><text x="83.00" y="371.11" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">外出住宿</text><text x="83.00" y="401.56" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">服务剔除租金</text><text x="83.00" y="432.00" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">交通服务</text><text x="83.00" y="462.44" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">机票</text><text x="83.00" y="492.89" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">汽车维修</text><text x="83.00" y="523.33" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">医疗服务</text><text x="83.00" y="553.78" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">电力</text><line x1="554.1023924802137" x2="554.1023924802137" y1="18" y2="566" stroke="var(--ink-3)" stroke-width="1.1" class="rc-zero-axis"/><g clip-path="url(#latest-marginal-clip)"><rect x="538.2887995051943" y="21.653333333333332" width="15.813592975019333" height="23.137777777777778" rx="1.5" fill="var(--green)" class="rc-bar rc-bar-negative" data-series="value" data-category="CPI" data-value="-0.299"><title>CPI / value: -0.3</title></rect><text x="534.29" y="36.22" text-anchor="end" fill="var(--ink-2)" font-size="10" class="rc-bar-value">-0.3</text><rect x="552.0397499182546" y="52.09777777777778" width="2.0626425619590236" height="23.137777777777778" rx="1.5" fill="var(--green)" class="rc-bar rc-bar-negative" data-series="value" data-category="核心 CPI" data-value="-0.039"><title>核心 CPI / value: -0.04</title></rect><text x="548.04" y="66.67" text-anchor="end" fill="var(--ink-2)" font-size="10" class="rc-bar-value">-0.04</text><rect x="316.26383860508906" y="82.54222222222222" width="237.8385538751246" height="23.137777777777778" rx="1.5" fill="var(--green)" class="rc-bar rc-bar-negative" data-series="value" data-category="能源" data-value="-4.497"><title>能源 / value: -4.5</title></rect><text x="312.26" y="97.11" text-anchor="end" fill="var(--ink-2)" font-size="10" class="rc-bar-value">-4.5</text><rect x="128.03448275862064" y="112.98666666666666" width="426.067909721593" height="23.137777777777778" rx="1.5" fill="var(--green)" class="rc-bar rc-bar-negative" data-series="value" data-category="汽油" data-value="-8.056"><title>汽油 / value: -8.06</title></rect><text x="124.03" y="127.56" text-anchor="end" fill="var(--ink-2)" font-size="10" class="rc-bar-value">-8.06</text><rect x="554.1023924802137" y="143.4311111111111" width="22.47751509827185" height="23.137777777777778" rx="1.5" fill="var(--red)" class="rc-bar rc-bar-positive" data-series="value" data-category="食品" data-value="0.425"><title>食品 / value: 0.42</title></rect><text x="580.58" y="158.00" text-anchor="start" fill="var(--ink-2)" font-size="10" class="rc-bar-value">0.42</text><rect x="554.1023924802137" y="173.87555555555556" width="15.231821996005351" height="23.137777777777778" rx="1.5" fill="var(--red)" class="rc-bar rc-bar-positive" data-series="value" data-category="外出就餐" data-value="0.288"><title>外出就餐 / value: 0.29</title></rect><text x="573.33" y="188.44" text-anchor="start" fill="var(--ink-2)" font-size="10" class="rc-bar-value">0.29</text><rect x="549.2895598356426" y="204.32" width="4.812832644571017" height="23.137777777777778" rx="1.5" fill="var(--green)" class="rc-bar rc-bar-negative" data-series="value" data-category="核心商品" data-value="-0.091"><title>核心商品 / value: -0.09</title></rect><text x="545.29" y="218.89" text-anchor="end" fill="var(--ink-2)" font-size="10" class="rc-bar-value">-0.09</text><rect x="453.9848958189704" y="234.76444444444442" width="100.11749666124325" height="23.137777777777778" rx="1.5" fill="var(--green)" class="rc-bar rc-bar-negative" data-series="value" data-category="二手车" data-value="-1.893"><title>二手车 / value: -1.89</title></rect><text x="449.98" y="249.33" text-anchor="end" fill="var(--ink-2)" font-size="10" class="rc-bar-value">-1.89</text><rect x="549.5540011897399" y="265.20888888888885" width="4.5483912904737736" height="23.137777777777778" rx="1.5" fill="var(--green)" class="rc-bar rc-bar-negative" data-series="value" data-category="住房" data-value="-0.086"><title>住房 / value: -0.09</title></rect><text x="545.55" y="279.78" text-anchor="end" fill="var(--ink-2)" font-size="10" class="rc-bar-value">-0.09</text><rect x="551.7224202933378" y="295.6533333333333" width="2.379972186875875" height="23.137777777777778" rx="1.5" fill="var(--green)" class="rc-bar rc-bar-negative" data-series="value" data-category="主要住宅租金" data-value="-0.045"><title>主要住宅租金 / value: -0.04</title></rect><text x="547.72" y="310.22" text-anchor="end" fill="var(--ink-2)" font-size="10" class="rc-bar-value">-0.04</text><rect x="552.5686326264492" y="326.09777777777776" width="1.5337598537644226" height="23.137777777777778" rx="1.5" fill="var(--green)" class="rc-bar rc-bar-negative" data-series="value" data-category="房东等价租金" data-value="-0.029"><title>房东等价租金 / value: -0.03</title></rect><text x="548.57" y="340.67" text-anchor="end" fill="var(--ink-2)" font-size="10" class="rc-bar-value">-0.03</text><rect x="480.5348077703408" y="356.54222222222216" width="73.56758470987285" height="23.137777777777778" rx="1.5" fill="var(--green)" class="rc-bar rc-bar-negative" data-series="value" data-category="外出住宿" data-value="-1.391"><title>外出住宿 / value: -1.39</title></rect><text x="476.53" y="371.11" text-anchor="end" fill="var(--ink-2)" font-size="10" class="rc-bar-value">-1.39</text><rect x="554.1023924802137" y="386.9866666666666" width="7.721687539641607" height="23.137777777777778" rx="1.5" fill="var(--red)" class="rc-bar rc-bar-positive" data-series="value" data-category="服务剔除租金" data-value="0.146"><title>服务剔除租金 / value: 0.15</title></rect><text x="565.82" y="401.56" text-anchor="start" fill="var(--ink-2)" font-size="10" class="rc-bar-value">0.15</text><rect x="554.1023924802137" y="417.4311111111111" width="13.433620788143571" height="23.137777777777778" rx="1.5" fill="var(--red)" class="rc-bar rc-bar-positive" data-series="value" data-category="交通服务" data-value="0.254"><title>交通服务 / value: 0.25</title></rect><text x="571.54" y="432.00" text-anchor="start" fill="var(--ink-2)" font-size="10" class="rc-bar-value">0.25</text><rect x="514.2775245531581" y="447.8755555555555" width="39.82486792705561" height="23.137777777777778" rx="1.5" fill="var(--green)" class="rc-bar rc-bar-negative" data-series="value" data-category="机票" data-value="-0.753"><title>机票 / value: -0.75</title></rect><text x="510.28" y="462.44" text-anchor="end" fill="var(--ink-2)" font-size="10" class="rc-bar-value">-0.75</text><rect x="548.654900585809" y="478.31999999999994" width="5.44749189440472" height="23.137777777777778" rx="1.5" fill="var(--green)" class="rc-bar rc-bar-negative" data-series="value" data-category="汽车维修" data-value="-0.103"><title>汽车维修 / value: -0.1</title></rect><text x="544.65" y="492.89" text-anchor="end" fill="var(--ink-2)" font-size="10" class="rc-bar-value">-0.1</text><rect x="554.1023924802137" y="508.7644444444444" width="0.9519888747503273" height="23.137777777777778" rx="1.5" fill="var(--red)" class="rc-bar rc-bar-positive" data-series="value" data-category="医疗服务" data-value="0.018"><title>医疗服务 / value: 0.02</title></rect><text x="559.05" y="523.33" text-anchor="start" fill="var(--ink-2)" font-size="10" class="rc-bar-value">0.02</text><rect x="554.1023924802137" y="539.2088888888889" width="36.863124761165636" height="23.137777777777778" rx="1.5" fill="var(--red)" class="rc-bar rc-bar-positive" data-series="value" data-category="电力" data-value="0.697"><title>电力 / value: 0.7</title></rect><text x="594.97" y="553.78" text-anchor="start" fill="var(--ink-2)" font-size="10" class="rc-bar-value">0.7</text></g></svg></figure><div class="rf-cap">非重叠核心子项减速广度为 7/8。</div></div></section><h3 data-sec="rotation" data-sec-level="3">五、边际变化二：3 个月与 6 个月动能差</h3>
+<p>3 个月年化减去 6 个月年化，用于识别近期动能增强还是减弱。核心 CPI 的差值约为 +1.06 个百分点，说明近期核心 CPI 动能高于半年平均。</p>
+<p>核心 PCE 则提供另一层信息：截至 9 月，3 个月年化约 2.90%、6 个月年化约 2.92%，两者几乎相同且都低于同比。这意味着核心 PCE 并没有像同比那样继续加速，但仍停在约 3%的过高平台。</p>
+<p>住房内部同样不是单一方向：主要住宅租金的近期动能下降，OER 仅小幅增强，外出住宿抬升住房总项。交通服务整体动能增强，但机票和汽车维修已略减弱。<strong>这与官员关于“价格压力正在扩散、但并非所有类别一起加速”的描述一致。</strong></p>
+<section class="report-figure" data-component-id="momentum-compare" data-component-type="bar_chart" data-component-section="rotation"><div class="rf-card"><div class="rf-title">3 个月年化 vs 6 个月年化</div><div class="rf-sub">季调指数复合年化，单位 %</div><figure id="momentum-compare-figure" class="rc-chart rc-chart-bar_chart" data-chart-type="bar_chart"><svg id="momentum-compare-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640.00 418.00" width="640.00" height="418.00" role="img" aria-labelledby="momentum-compare-title momentum-compare-desc" data-y-scale="linear" class="rc-chart-svg rc-bar_chart-svg"><title id="momentum-compare-title">bar chart</title><desc id="momentum-compare-desc">Static bar_chart chart rendered without JavaScript.</desc><clipPath id="momentum-compare-clip"><rect x="91.0" y="38" width="537.0" height="348"/></clipPath><line x1="145.45485355464376" x2="145.45485355464376" y1="38" y2="386" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="145.45" y="403.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">0</text><line x1="364.3037329016672" x2="364.3037329016672" y1="38" y2="386" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="364.30" y="403.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">10</text><line x1="583.1526122486906" x2="583.1526122486906" y1="38" y2="386" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="583.15" y="403.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">20</text><text x="83.00" y="55.50" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">核心 CPI</text><text x="83.00" y="84.50" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">核心商品</text><text x="83.00" y="113.50" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">住房</text><text x="83.00" y="142.50" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">主要住宅租金</text><text x="83.00" y="171.50" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">房东等价租金</text><text x="83.00" y="200.50" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">服务剔除租金</text><text x="83.00" y="229.50" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">交通服务</text><text x="83.00" y="258.50" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">机票</text><text x="83.00" y="287.50" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">汽车维修</text><text x="83.00" y="316.50" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">医疗服务</text><text x="83.00" y="345.50" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">二手车</text><text x="83.00" y="374.50" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">外出就餐</text><line x1="145.45485355464376" x2="145.45485355464376" y1="38" y2="386" stroke="var(--ink-3)" stroke-width="1.1" class="rc-zero-axis"/><g class="rc-legend"><rect x="91.0" y="3" width="9" height="9" rx="2" fill="var(--accent)"/><text x="104.00" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">3 个月年化</text><rect x="144.2" y="3" width="9" height="9" rx="2" fill="var(--violet)"/><text x="157.20" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">6 个月年化</text></g><g clip-path="url(#momentum-compare-clip)"><rect x="145.45485355464376" y="41.480000000000004" width="81.98079020339497" height="11.02" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-positive" data-series="3 个月年化" data-category="核心 CPI" data-value="3.746"><title>核心 CPI / 3 个月年化: 3.75</title></rect><rect x="145.45485355464376" y="52.5" width="58.80469388054519" height="11.02" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive" data-series="6 个月年化" data-category="核心 CPI" data-value="2.687"><title>核心 CPI / 6 个月年化: 2.69</title></rect><rect x="145.45485355464376" y="70.48" width="45.69564600765847" height="11.02" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-positive" data-series="3 个月年化" data-category="核心商品" data-value="2.088"><title>核心商品 / 3 个月年化: 2.09</title></rect><rect x="145.45485355464376" y="81.5" width="22.607089236547523" height="11.02" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive" data-series="6 个月年化" data-category="核心商品" data-value="1.033"><title>核心商品 / 6 个月年化: 1.03</title></rect><rect x="145.45485355464376" y="99.48" width="85.46048738501264" height="11.02" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-positive" data-series="3 个月年化" data-category="住房" data-value="3.905"><title>住房 / 3 个月年化: 3.9</title></rect><rect x="145.45485355464376" y="110.5" width="68.04011658898958" height="11.02" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive" data-series="6 个月年化" data-category="住房" data-value="3.109"><title>住房 / 6 个月年化: 3.11</title></rect><rect x="145.45485355464376" y="128.48" width="55.06237804371108" height="11.02" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-positive" data-series="3 个月年化" data-category="主要住宅租金" data-value="2.516"><title>主要住宅租金 / 3 个月年化: 2.52</title></rect><rect x="145.45485355464376" y="139.5" width="61.5840746482524" height="11.02" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive" data-series="6 个月年化" data-category="主要住宅租金" data-value="2.814"><title>主要住宅租金 / 6 个月年化: 2.81</title></rect><rect x="145.45485355464376" y="157.48" width="75.10893539189843" height="11.02" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-positive" data-series="3 个月年化" data-category="房东等价租金" data-value="3.432"><title>房东等价租金 / 3 个月年化: 3.43</title></rect><rect x="145.45485355464376" y="168.5" width="72.78913727081999" height="11.02" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive" data-series="6 个月年化" data-category="房东等价租金" data-value="3.326"><title>房东等价租金 / 6 个月年化: 3.33</title></rect><rect x="145.45485355464376" y="186.48" width="94.71779498139176" height="11.02" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-positive" data-series="3 个月年化" data-category="服务剔除租金" data-value="4.328"><title>服务剔除租金 / 3 个月年化: 4.33</title></rect><rect x="145.45485355464376" y="197.5" width="72.15447552071362" height="11.02" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive" data-series="6 个月年化" data-category="服务剔除租金" data-value="3.297"><title>服务剔除租金 / 6 个月年化: 3.3</title></rect><rect x="145.45485355464376" y="215.48" width="170.1550036923107" height="11.02" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-positive" data-series="3 个月年化" data-category="交通服务" data-value="7.775"><title>交通服务 / 3 个月年化: 7.78</title></rect><rect x="145.45485355464376" y="226.5" width="54.318291853931214" height="11.02" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive" data-series="6 个月年化" data-category="交通服务" data-value="2.482"><title>交通服务 / 6 个月年化: 2.48</title></rect><rect x="145.45485355464376" y="244.48" width="400.7341829723346" height="11.02" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-positive" data-series="3 个月年化" data-category="机票" data-value="18.311"><title>机票 / 3 个月年化: 18.31</title></rect><rect x="145.45485355464376" y="255.5" width="445.51066368673554" height="11.02" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive" data-series="6 个月年化" data-category="机票" data-value="20.357"><title>机票 / 6 个月年化: 20.36</title></rect><rect x="145.45485355464376" y="273.48" width="220.99359836462423" height="11.02" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-positive" data-series="3 个月年化" data-category="汽车维修" data-value="10.098"><title>汽车维修 / 3 个月年化: 10.1</title></rect><rect x="145.45485355464376" y="284.5" width="225.5894248309118" height="11.02" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive" data-series="6 个月年化" data-category="汽车维修" data-value="10.308"><title>汽车维修 / 6 个月年化: 10.31</title></rect><rect x="145.45485355464376" y="302.48" width="29.632138263586967" height="11.02" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-positive" data-series="3 个月年化" data-category="医疗服务" data-value="1.354"><title>医疗服务 / 3 个月年化: 1.35</title></rect><rect x="145.45485355464376" y="313.5" width="57.38217616478954" height="11.02" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive" data-series="6 个月年化" data-category="医疗服务" data-value="2.622"><title>医疗服务 / 6 个月年化: 2.62</title></rect><rect x="128.0344827586207" y="331.48" width="17.420370796023064" height="11.02" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-negative" data-series="3 个月年化" data-category="二手车" data-value="-0.796"><title>二手车 / 3 个月年化: -0.8</title></rect><rect x="145.45485355464376" y="342.5" width="3.0201145349889202" height="11.02" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive" data-series="6 个月年化" data-category="二手车" data-value="0.138"><title>二手车 / 6 个月年化: 0.14</title></rect><rect x="145.45485355464376" y="360.48" width="89.37788232532435" height="11.02" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-positive" data-series="3 个月年化" data-category="外出就餐" data-value="4.084"><title>外出就餐 / 3 个月年化: 4.08</title></rect><rect x="145.45485355464376" y="371.5" width="81.98079020339497" height="11.02" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive" data-series="6 个月年化" data-category="外出就餐" data-value="3.746"><title>外出就餐 / 6 个月年化: 3.75</title></rect></g></svg></figure><div class="rf-cap">3 个月高于 6 个月表示近期动能增强。</div></div></section><section class="report-figure" data-component-id="momentum-gap" data-component-type="diverging_bar" data-component-section="rotation"><div class="rf-card"><div class="rf-title">动能差：3 个月减 6 个月年化</div><div class="rf-sub">单位：百分点</div><figure id="momentum-gap-figure" class="rc-chart rc-chart-diverging_bar" data-chart-type="diverging_bar"><svg id="momentum-gap-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640.00 448.00" width="640.00" height="448.00" role="img" aria-labelledby="momentum-gap-title momentum-gap-desc" data-y-scale="linear" class="rc-chart-svg rc-diverging_bar-svg"><title id="momentum-gap-title">diverging bar</title><desc id="momentum-gap-desc">Static diverging_bar chart rendered without JavaScript.</desc><clipPath id="momentum-gap-clip"><rect x="91.0" y="18" width="537.0" height="398"/></clipPath><line x1="99.65315230668045" x2="99.65315230668045" y1="18" y2="416" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="99.65" y="433.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">-2.5</text><line x1="257.3272103730151" x2="257.3272103730151" y1="18" y2="416" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="257.33" y="433.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">0</text><line x1="415.0012684393498" x2="415.0012684393498" y1="18" y2="416" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="415.00" y="433.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">2.5</text><line x1="572.6753265056846" x2="572.6753265056846" y1="18" y2="416" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="572.68" y="433.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">5</text><text x="83.00" y="36.31" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">CPI</text><text x="83.00" y="66.92" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">核心 CPI</text><text x="83.00" y="97.54" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">核心商品</text><text x="83.00" y="128.15" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">住房</text><text x="83.00" y="158.77" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">主要住宅租金</text><text x="83.00" y="189.38" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">房东等价租金</text><text x="83.00" y="220.00" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">服务剔除租金</text><text x="83.00" y="250.62" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">交通服务</text><text x="83.00" y="281.23" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">机票</text><text x="83.00" y="311.85" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">汽车维修</text><text x="83.00" y="342.46" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">医疗服务</text><text x="83.00" y="373.08" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">二手车</text><text x="83.00" y="403.69" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">外出就餐</text><line x1="257.3272103730151" x2="257.3272103730151" y1="18" y2="416" stroke="var(--ink-3)" stroke-width="1.1" class="rc-zero-axis"/><g clip-path="url(#momentum-gap-clip)"><rect x="257.3272103730151" y="21.673846153846156" width="167.13450155031478" height="23.267692307692307" rx="1.5" fill="var(--red)" class="rc-bar rc-bar-positive" data-series="value" data-category="CPI" data-value="2.65"><title>CPI / value: 2.65</title></rect><text x="428.46" y="36.31" text-anchor="start" fill="var(--ink-2)" font-size="10" class="rc-bar-value">2.65</text><rect x="257.3272103730151" y="52.28923076923077" width="66.85380062012598" height="23.267692307692307" rx="1.5" fill="var(--red)" class="rc-bar rc-bar-positive" data-series="value" data-category="核心 CPI" data-value="1.06"><title>核心 CPI / value: 1.06</title></rect><text x="328.18" y="66.92" text-anchor="start" fill="var(--ink-2)" font-size="10" class="rc-bar-value">1.06</text><rect x="257.3272103730151" y="82.90461538461538" width="66.85380062012598" height="23.267692307692307" rx="1.5" fill="var(--red)" class="rc-bar rc-bar-positive" data-series="value" data-category="核心商品" data-value="1.06"><title>核心商品 / value: 1.06</title></rect><text x="328.18" y="97.54" text-anchor="start" fill="var(--ink-2)" font-size="10" class="rc-bar-value">1.06</text><rect x="257.3272103730151" y="113.52000000000001" width="50.455698581227125" height="23.267692307692307" rx="1.5" fill="var(--red)" class="rc-bar rc-bar-positive" data-series="value" data-category="住房" data-value="0.8"><title>住房 / value: 0.8</title></rect><text x="311.78" y="128.15" text-anchor="start" fill="var(--ink-2)" font-size="10" class="rc-bar-value">0.8</text><rect x="238.406323405055" y="144.1353846153846" width="18.920886967960087" height="23.267692307692307" rx="1.5" fill="var(--green)" class="rc-bar rc-bar-negative" data-series="value" data-category="主要住宅租金" data-value="-0.3"><title>主要住宅租金 / value: -0.3</title></rect><text x="234.41" y="158.77" text-anchor="end" fill="var(--ink-2)" font-size="10" class="rc-bar-value">-0.3</text><rect x="257.3272103730151" y="174.75076923076924" width="6.937658554918755" height="23.267692307692307" rx="1.5" fill="var(--red)" class="rc-bar rc-bar-positive" data-series="value" data-category="房东等价租金" data-value="0.11"><title>房东等价租金 / value: 0.11</title></rect><text x="268.26" y="189.38" text-anchor="start" fill="var(--ink-2)" font-size="10" class="rc-bar-value">0.11</text><rect x="257.3272103730151" y="205.36615384615385" width="64.96171192332997" height="23.267692307692307" rx="1.5" fill="var(--red)" class="rc-bar rc-bar-positive" data-series="value" data-category="服务剔除租金" data-value="1.03"><title>服务剔除租金 / value: 1.03</title></rect><text x="326.29" y="220.00" text-anchor="start" fill="var(--ink-2)" font-size="10" class="rc-bar-value">1.03</text><rect x="257.3272103730151" y="235.98153846153846" width="333.6383068683642" height="23.267692307692307" rx="1.5" fill="var(--red)" class="rc-bar rc-bar-positive" data-series="value" data-category="交通服务" data-value="5.29"><title>交通服务 / value: 5.29</title></rect><text x="594.97" y="250.62" text-anchor="start" fill="var(--ink-2)" font-size="10" class="rc-bar-value">5.29</text><rect x="128.0344827586207" y="266.5969230769231" width="129.29272761439438" height="23.267692307692307" rx="1.5" fill="var(--green)" class="rc-bar rc-bar-negative" data-series="value" data-category="机票" data-value="-2.05"><title>机票 / value: -2.05</title></rect><text x="124.03" y="281.23" text-anchor="end" fill="var(--ink-2)" font-size="10" class="rc-bar-value">-2.05</text><rect x="244.08258949544302" y="297.2123076923077" width="13.24462087757206" height="23.267692307692307" rx="1.5" fill="var(--green)" class="rc-bar rc-bar-negative" data-series="value" data-category="汽车维修" data-value="-0.21"><title>汽车维修 / value: -0.21</title></rect><text x="240.08" y="311.85" text-anchor="end" fill="var(--ink-2)" font-size="10" class="rc-bar-value">-0.21</text><rect x="177.2287888753171" y="327.82769230769236" width="80.09842149769798" height="23.267692307692307" rx="1.5" fill="var(--green)" class="rc-bar rc-bar-negative" data-series="value" data-category="医疗服务" data-value="-1.27"><title>医疗服务 / value: -1.27</title></rect><text x="173.23" y="342.46" text-anchor="end" fill="var(--ink-2)" font-size="10" class="rc-bar-value">-1.27</text><rect x="198.6724607723386" y="358.44307692307694" width="58.65474960067647" height="23.267692307692307" rx="1.5" fill="var(--green)" class="rc-bar rc-bar-negative" data-series="value" data-category="二手车" data-value="-0.93"><title>二手车 / value: -0.93</title></rect><text x="194.67" y="373.08" text-anchor="end" fill="var(--ink-2)" font-size="10" class="rc-bar-value">-0.93</text><rect x="257.3272103730151" y="389.0584615384616" width="21.443671897021545" height="23.267692307692307" rx="1.5" fill="var(--red)" class="rc-bar rc-bar-positive" data-series="value" data-category="外出就餐" data-value="0.34"><title>外出就餐 / value: 0.34</title></rect><text x="282.77" y="403.69" text-anchor="start" fill="var(--ink-2)" font-size="10" class="rc-bar-value">0.34</text></g></svg></figure><div class="rf-cap">正值=近期增强，负值=近期减弱。</div></div></section><h3 data-sec="drivers" data-sec-level="3">六、细分指标原因：为什么通胀仍有黏性</h3>
+<ul><li><strong>能源与二次传导</strong>：中东冲突和成品油供应约束推高能源。Bowman 倾向于在可能时看穿暂时能源冲击，Waller 则引用研究提醒能源向核心商品和服务的传导可能持续至 2027 年，后者使其对 50bp 更开放。</li><li><strong>非住房服务与韧性需求</strong>：交通服务、汽车维修和外出就餐偏强。Barkin 听到企业普遍报告保险、运输、差旅、芯片、关税和利率成本，并认为企业比疫情前更容易转嫁成本。</li><li><strong>AI 建设的双重作用</strong>：Jefferson、Bowman 和 Warsh 都区分了短期与中长期：当前 AI 投资推升需求、科技商品和供应瓶颈；未来生产率提升可能压低通胀。政策不能因为长期可能有 disinflation，就忽略当前目标缺口。</li><li><strong>关税与商品供应</strong>：核心商品近期加速，但二手车重新下跌，说明商品端尚未全面再通胀。Bowman 预计关税影响逐步减弱，但也指出最新价格压力可能正在扩散。</li><li><strong>劳动力市场尚不足以替代通胀成为唯一主线</strong>：Waller 担心低招聘、低流动影响长期生产率，Jefferson 保留就业下行风险的优先级；但当前多数证据仍让通胀侧占主导。</li></ul>
+<h3 data-sec="forecast" data-sec-level="3">七、未来三个月边际预测</h3>
+<h4>CPI：11 月降温，12 月企稳，1 月同比再抬升</h4>
+<p>总体 CPI 同比基准为 3.86%、3.85%、4.01%，核心 CPI 为 2.87%、2.89%、2.98%。1 月反弹部分来自基数和季节性，不应自动解释为新一轮通胀，但会增加联储沟通压力。</p>
+<h4>PCE：目标差距收窄，但月度增速仍偏高</h4>
+<p>总体 PCE 同比基准为 11 月 3.78%、12 月 3.62%、1 月 3.49%；核心 PCE 为 3.32%、3.25%、3.07%。核心 PCE 环比假设为 0.26%、0.24%、0.22%，逐年化仍高于 2%。</p>
+<h4>为什么 CPI 与 PCE 路径不同</h4>
+<p>两者权重、项目覆盖和基期不同，不能把 CPI 预测机械换算成 PCE。报告使用 BEA 的 PCE 指数、克利夫兰联储 PCE 即时预测和分月情景假设分别推算。</p>
+<h4>预测方法</h4>
+<p>11 月采用克利夫兰联储 11 月 19 日即时预测；12 月和 1 月结合 PCE 指数基数、核心服务动能及渐进降温假设推算。区间带是情景区间，不是统计置信区间。人员发言用于政策反应和情景权重判断，不用于人为修改短期通胀数字。</p>
+<section class="report-figure" data-component-id="forecast-metrics" data-component-type="metric_grid" data-component-section="forecast"><div class="rf-card"><div class="rf-title">边际预测仪表盘</div><div class="rf-sub">预测来自显式模型情景假设</div><section class="rc-metric-grid" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr))"><article class="rc-metric-card"><div class="rc-metric-label">1月F 核心目标差距</div><div class="rc-metric-value" style="color:var(--warn)">1.07pp</div><div class="rc-metric-delta">较上期 -0.18pp</div></article><article class="rc-metric-card"><div class="rc-metric-label">1月F 核心环比</div><div class="rc-metric-value" style="color:var(--warn)">0.22%</div><div class="rc-metric-delta">目标速度的 1.3 倍</div></article><article class="rc-metric-card"><div class="rc-metric-label">10月 核心 CPI 环比</div><div class="rc-metric-value" style="color:var(--accent)">0.3%</div><div class="rc-metric-delta">较上期 -0.04pp</div></article><article class="rc-metric-card"><div class="rc-metric-label">核心 CPI 3m-6m 动能差</div><div class="rc-metric-value" style="color:var(--warn)">1.06pp</div><div class="rc-metric-delta">正值=近期增强</div></article></section></div></section><section class="report-figure" data-component-id="forecast-band" data-component-type="range_band" data-component-section="forecast"><div class="rf-card"><div class="rf-title">CPI 同比预测路径</div><div class="rf-sub">点预测 + 情景区间，单位 %</div><figure id="forecast-band-figure" class="rc-chart rc-chart-range_band" data-chart-type="range_band"><svg id="forecast-band-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640.00 300.00" width="640.00" height="300.00" role="img" aria-labelledby="forecast-band-title forecast-band-desc" data-y-scale="linear" class="rc-chart-svg rc-range_band-svg"><title id="forecast-band-title">range band</title><desc id="forecast-band-desc">Static range_band chart rendered without JavaScript.</desc><clipPath id="forecast-band-clip"><rect x="54" y="38" width="574" height="230"/></clipPath><line x1="54" x2="628" y1="228.34482758620686" y2="228.34482758620686" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="231.34" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">3</text><line x1="54" x2="628" y1="149.03448275862064" y2="149.03448275862064" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="152.03" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">3.5</text><line x1="54" x2="628" y1="69.72413793103439" y2="69.72413793103439" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="72.72" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">4</text><line x1="54" x2="628" y1="268" y2="268" stroke="var(--line-2)" stroke-width="0.9" class="rc-axis-line"/><line x1="54.0" x2="54.0" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="54.00" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">11月</text><line x1="341.0" x2="341.0" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="341.00" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">12月</text><line x1="628.0" x2="628.0" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="628.00" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">1月</text><g class="rc-legend"><rect x="54" y="3" width="9" height="9" rx="2" fill="var(--accent)"/><text x="67.00" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">CPI</text><rect x="102" y="3" width="9" height="9" rx="2" fill="var(--violet)"/><text x="115.00" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">核心 CPI</text></g><g clip-path="url(#forecast-band-clip)"><path d="M54.00 91.93 L341.00 85.59 L628.00 53.86 L628.00 85.59 L341.00 101.45 L54.00 91.93 Z" fill="var(--accent)" fill-opacity="0.18" stroke="none" class="rc-range-band" data-series="CPI"/><path d="M54.00 91.93 L341.00 93.52 L628.00 68.14" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="rc-line-segment" data-series="CPI"/><circle cx="54.0" cy="91.93103448275855" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="11月" data-y="3.86" data-value="3.86"><title>CPI: 11月, 3.86</title></circle><circle cx="341.0" cy="93.51724137931026" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="12月" data-y="3.85" data-value="3.85"><title>CPI: 12月, 3.85</title></circle><circle cx="628.0" cy="68.1379310344827" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="CPI" data-x="1月" data-y="4.01" data-value="4.01"><title>CPI: 1月, 4.01</title></circle><path d="M54.00 248.97 L341.00 236.28 L628.00 220.41 L628.00 244.21 L341.00 252.14 L54.00 248.97 Z" fill="var(--violet)" fill-opacity="0.18" stroke="none" class="rc-range-band" data-series="核心 CPI"/><path d="M54.00 248.97 L341.00 245.79 L628.00 231.52" fill="none" stroke="var(--violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="rc-line-segment" data-series="核心 CPI"/><circle cx="54.0" cy="248.96551724137927" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="11月" data-y="2.87" data-value="2.87"><title>核心 CPI: 11月, 2.87</title></circle><circle cx="341.0" cy="245.79310344827582" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="12月" data-y="2.89" data-value="2.89"><title>核心 CPI: 12月, 2.89</title></circle><circle cx="628.0" cy="231.51724137931032" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 CPI" data-x="1月" data-y="2.98" data-value="2.98"><title>核心 CPI: 1月, 2.98</title></circle></g></svg></figure><div class="rf-cap">CPI 用于观察子项，不直接替代 PCE 目标判断。</div></div></section><section class="report-figure" data-component-id="pce-forecast-band" data-component-type="range_band" data-component-section="forecast"><div class="rf-card"><div class="rf-title">PCE 同比预测路径与 2% 目标</div><div class="rf-sub">* Nowcast，F 模型情景；点预测 + 情景区间，单位 %</div><figure id="pce-forecast-band-figure" class="rc-chart rc-chart-range_band" data-chart-type="range_band"><svg id="pce-forecast-band-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640.00 300.00" width="640.00" height="300.00" role="img" aria-labelledby="pce-forecast-band-title pce-forecast-band-desc" data-y-scale="linear" class="rc-chart-svg rc-range_band-svg"><title id="pce-forecast-band-title">range band</title><desc id="pce-forecast-band-desc">Static range_band chart rendered without JavaScript.</desc><clipPath id="pce-forecast-band-clip"><rect x="54" y="38" width="574" height="230"/></clipPath><line x1="54" x2="628" y1="252.13793103448276" y2="252.13793103448276" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="255.14" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">2</text><line x1="54" x2="628" y1="142.59325585825871" y2="142.59325585825871" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="145.59" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">3</text><line x1="54" x2="628" y1="268" y2="268" stroke="var(--line-2)" stroke-width="0.9" class="rc-axis-line"/><line x1="54.0" x2="54.0" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="54.00" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">10月*</text><line x1="245.33333333333331" x2="245.33333333333331" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="245.33" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">11月*</text><line x1="436.66666666666663" x2="436.66666666666663" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="436.67" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">12月F</text><line x1="628.0" x2="628.0" y1="268" y2="272" stroke="var(--line-2)" stroke-width="0.8" class="rc-axis-tick-mark"/><text x="628.00" y="285.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">1月F</text><g class="rc-legend"><rect x="54" y="3" width="9" height="9" rx="2" fill="var(--accent)"/><text x="67.00" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">PCE</text><rect x="102" y="3" width="9" height="9" rx="2" fill="var(--violet)"/><text x="115.00" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">核心 PCE</text></g><g clip-path="url(#pce-forecast-band-clip)"><path d="M54.00 53.86 L245.33 57.15 L436.67 58.79 L628.00 56.93 L628.00 109.07 L436.67 83.77 L245.33 57.15 L54.00 53.86 Z" fill="var(--accent)" fill-opacity="0.18" stroke="none" class="rc-range-band" data-series="PCE"/><path d="M54.00 53.86 L245.33 57.15 L436.67 74.68 L628.00 88.70" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="rc-line-segment" data-series="PCE"/><circle cx="54.0" cy="53.86206896551724" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="PCE" data-x="10月*" data-y="3.81" data-value="3.81"><title>PCE: 10月*, 3.81</title></circle><circle cx="245.33333333333331" cy="57.148409220803984" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="PCE" data-x="11月*" data-y="3.78" data-value="3.78"><title>PCE: 11月*, 3.78</title></circle><circle cx="436.66666666666663" cy="74.67555724899981" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="PCE" data-x="12月F" data-y="3.62" data-value="3.62"><title>PCE: 12月F, 3.62</title></circle><circle cx="628.0" cy="88.6972756715565" r="2.8" fill="var(--accent)" class="rc-line-point" data-series="PCE" data-x="1月F" data-y="3.492" data-value="3.492"><title>PCE: 1月F, 3.49</title></circle><path d="M54.00 119.59 L245.33 107.54 L436.67 106.55 L628.00 112.80 L628.00 150.04 L436.67 123.53 L245.33 107.54 L54.00 119.59 Z" fill="var(--violet)" fill-opacity="0.18" stroke="none" class="rc-range-band" data-series="核心 PCE"/><path d="M54.00 119.59 L245.33 107.54 L436.67 115.65 L628.00 135.36" fill="none" stroke="var(--violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="rc-line-segment" data-series="核心 PCE"/><circle cx="54.0" cy="119.58887407125167" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 PCE" data-x="10月*" data-y="3.21" data-value="3.21"><title>核心 PCE: 10月*, 3.21</title></circle><circle cx="245.33333333333331" cy="107.53895980186707" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 PCE" data-x="11月*" data-y="3.32" data-value="3.32"><title>核心 PCE: 11月*, 3.32</title></circle><circle cx="436.66666666666663" cy="115.6452657649076" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 PCE" data-x="12月F" data-y="3.246" data-value="3.246"><title>核心 PCE: 12月F, 3.25</title></circle><circle cx="628.0" cy="135.36330729662794" r="2.8" fill="var(--violet)" class="rc-line-point" data-series="核心 PCE" data-x="1月F" data-y="3.066" data-value="3.066"><title>核心 PCE: 1月F, 3.07</title></circle></g><line x1="54" x2="628" y1="252.13793103448276" y2="252.13793103448276" stroke="var(--cyan)" stroke-width="1.1" stroke-dasharray="5 4" class="rc-reference-line" data-axis="y" data-value="2.0"/><text x="624.00" y="248.14" text-anchor="end" fill="var(--ink-2)" font-size="10" class="rc-reference-label">2% 目标</text></svg></figure><div class="rf-cap">核心 PCE 基准为 3.32% → 3.25% → 3.07%；月度降温仍不足以让三个月内回到 2%。</div></div></section><h3 data-sec="speakers" data-sec-level="3">八、联储人员最新发言与意图推导</h3>
+<h4>Waller：12 月至少 25bp 的意图最明确，50bp 风险不能忽略</h4>
+<p>Waller 11 月 10 日表示，即使 10 月通胀改善，也支持 12 月加息 25bp；如果核心 CPI 约为 0.3%或更高，应考虑 50bp。10 月核心 CPI 实际为 0.296%，按一位小数正好落在其条件上。</p>
+<p><strong>推导</strong>：至少 25bp 的置信度高，50bp 风险较上一版上升；但没有数据后的正式确认，不能直接写成“Waller 将投票加息 50bp”。</p>
+<h4>Bowman：支持继续抗通胀，但更在意紧缩成本</h4>
+<p>Bowman 11 月 10 日认为通胀压力持续、劳动力市场走强，仍需让通胀靠近 2%；同时强调金融条件收紧对房地产、小企业等利率敏感部门的成本，并预计核心 PCE 明年更接近 2%。</p>
+<p><strong>推导</strong>：倾向继续收紧，政策幅度更偏 25bp；若金融条件进一步恶化，更可能支持暂停而非加速。</p>
+<h4>Jefferson：反应函数是双向的，不预先承诺 50bp</h4>
+<p>Jefferson 11 月 19 日表示，通胀预期若有失锚风险，应更强反应；若价格压力受控，则可优先关注就业下行风险。他同时认为 AI 建设当前推升需求与通胀。</p>
+<p><strong>推导</strong>：在核心 PCE 目标差距扩大的背景下，更可能接受继续收紧；但其讲话不支持把大幅加息当成既定选择，置信度中低。</p>
+<h4>Barkin：方向偏收紧，节奏偏谨慎</h4>
+<p>Barkin 11 月 9 日认为需求健康、通胀顽固，风险偏向通胀一侧，政策方向相对明确，但应谨慎行动。</p>
+<p><strong>推导</strong>：更支持渐进收紧而非激进跳跃，且地区联储主席观点不能直接等同于正式投票。</p>
+<h4>Hammack：已有投票行动证明偏鹰，但最新讲话没有新增利率信号</h4>
+<p>Hammack 在 10 月会议投反对票并主张加息 25bp。11 月 17 日最新公开演讲聚焦国债市场干预，而不是短期利率路径。</p>
+<p><strong>推导</strong>：继续支持收紧的可能性较高，但不能由旧投票直接推导其支持 50bp。</p>
+<h4>Warsh：主席最新讲话没有提供短期指引</h4>
+<p>Warsh 11 月 16 日讲话聚焦 AI、生产率与就业的长期情景，没有提供新的短期政策指引。</p>
+<p><strong>推导</strong>：不能从该讲话推导 12 月行动。主席层面的短期意图仍以 FOMC 声明和纪要为准，即及时恢复 2%价格稳定，而非预设降息。</p>
+<h4>综合意图：25bp 是委员会中心，50bp 是条件触发的尾部风险</h4>
+<p>Waller 给出明确的 50bp 条件，但 Bowman 和 Barkin 强调谨慎，Jefferson 保留双向反应，Warsh 没有新增指引。因而不能把个别官员的鹰派条件外推成委员会共识。</p>
+<p>1 月方面，官员公开指引明显少于 12 月。本报告将基准调整为“12 月加息 25bp、1 月暂停并保留 3 月继续加息选项”，但置信度低；Polymarket 仍略偏 1 月加息，需要单独列示而不能忽略。</p>
+<section class="report-figure" data-component-id="speaker-cards" data-component-type="card_grid" data-component-section="speakers"><div class="rf-card"><div class="rf-title">官方讲话与条件式意图推导</div><div class="rf-sub">只使用已发布原文；推导不是 FOMC 承诺</div><section class="rc-card-grid" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr))"><article class="rc-card"><h3>Philip Jefferson｜条件式偏鹰</h3><p>事实：通胀预期若有失锚风险，应更强反应；若价格压力受控，则可优先关注就业下行风险。当前 AI 建设仍推升需求与通胀。</p><p>推导：未承诺具体动作。核心 PCE 目标差距扩大时更可能接受继续收紧；金融条件或就业转弱则支持暂停。</p><footer>2026-11-19｜联储副主席｜置信度：中低</footer></article><article class="rc-card"><h3>Michelle Bowman｜谨慎偏鹰</h3><p>事实：通胀压力持续、劳动力市场走强，仍需让通胀靠近 2%；同时强调金融条件收紧的成本和政策无预设路径。</p><p>推导：支持维持紧缩并倾向 12 月加息，但更关注利率敏感部门成本，因而更偏 25bp 而非 50bp。</p><footer>2026-11-10｜联储理事｜置信度：中</footer></article><article class="rc-card"><h3>Christopher Waller｜明确偏鹰</h3><p>事实：即使 10 月通胀改善，也支持 12 月加 25bp；若核心 CPI 约 0.3%或更高，应考虑 50bp。10 月核心 CPI 实际为 0.296%。</p><p>推导：按一位小数，其实际值触发预设条件，推导至少支持 25bp，且 50bp 风险上升；但没有数据后的正式确认，不把 50bp 当成既定立场。</p><footer>2026-11-10｜联储理事｜置信度：高/中</footer></article><article class="rc-card"><h3>Tom Barkin｜渐进偏鹰</h3><p>事实：需求健康、通胀顽固，风险偏向通胀一侧；政策方向相对明确，但应谨慎行动。</p><p>推导：方向支持进一步收紧，幅度更偏渐进 25bp。地区联储主席观点不等同于正式投票承诺。</p><footer>2026-11-09｜里士满联储主席｜置信度：中</footer></article><article class="rc-card"><h3>Beth Hammack｜行动偏鹰</h3><p>事实：10 月会议投反对票，主张立即加息 25bp。11 月 17 日最新公开演讲主题为国债市场干预，不提供新的短期利率指引。</p><p>推导：实际行动证明其偏鹰；若没有新的公开回撤，继续支持收紧的可能性较高，但不能据此推断支持 50bp。</p><footer>2026-10-28｜克利夫兰联储主席｜置信度：高/中</footer></article><article class="rc-card"><h3>Kevin Warsh｜无新增信号</h3><p>事实：讲话聚焦 AI、生产率与就业的长期情景，没有给出新的短期利率指引。</p><p>推导：不从该讲话推导 12 月行动。主席层面的短期意图仍以 FOMC 声明和纪要为准。</p><footer>2026-11-16｜联储主席｜置信度：低</footer></article></section><div class="rf-cap">人员观点与正式声明、纪要分开使用。</div></div></section><h3 data-sec="policy" data-sec-level="3">九、联储利率路径：数据目标与人员意图如何合并</h3>
+<h4>12 月：25bp 仍是基准，50bp 风险上升但不是中心情形</h4>
+<p>核心 PCE 目标差距扩大、Waller 明确支持加息，以及 Bowman、Barkin 的偏鹰表态，共同支持 12 月加息 25bp 至 4.00%—4.25%。若后续 PCE 和金融条件显示通胀进一步扩散，50bp 才可能从尾部走向中心。</p>
+<h4>2027 年 1 月：暂停观察是低置信度基准，不是转鸽</h4>
+<p>若核心 PCE 按基准回落至 3.25%、3.07%，同时月度环比继续降温，联储可以选择暂停，以观察此前加息的滞后影响。暂停的目的仍是评估如何回到 2%，不是开启降息。</p>
+<p>若核心 PCE 环比重新达到 0.3%以上、能源二次传导增强，或者 12 月未能有效压低通胀广度，则 1 月继续加息 25bp 的概率会显著上升。市场当前仍略偏 1 月加息，因此本报告不把暂停写成确定预测。</p>
+<h4>三个月内：降息缺乏数据和人员意图支持</h4>
+<p>即使较快降温情景下，1 月核心 PCE 仍约 2.93%，且没有主要官员公开主张近期降息。当前分歧主要是加息幅度与暂停时点，而不是降息。</p>
+<section class="report-figure" data-component-id="policy-probabilities" data-component-type="stacked_bar" data-component-section="policy"><div class="rf-card"><div class="rf-title">FOMC 行动概率</div><div class="rf-sub">市场快照：2026-11-20T08:20:57+00:00，单位 %</div><figure id="policy-probabilities-figure" class="rc-chart rc-chart-stacked_bar" data-chart-type="stacked_bar"><svg id="policy-probabilities-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640.00 180.00" width="640.00" height="180.00" role="img" aria-labelledby="policy-probabilities-title policy-probabilities-desc" data-y-scale="linear" class="rc-chart-svg rc-stacked_bar-svg"><title id="policy-probabilities-title">stacked bar</title><desc id="policy-probabilities-desc">Static stacked_bar chart rendered without JavaScript.</desc><clipPath id="policy-probabilities-clip"><rect x="54" y="38" width="574" height="110"/></clipPath><line x1="54" x2="628" y1="140.41379310344828" y2="140.41379310344828" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="143.41" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">0</text><line x1="54" x2="628" y1="93.0" y2="93.0" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="96.00" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">50</text><line x1="54" x2="628" y1="45.58620689655173" y2="45.58620689655173" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="48.59" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">100</text><text x="125.75" y="165.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">Fed Decision in December?</text><text x="269.25" y="165.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">Fed Decision in January?</text><text x="412.75" y="165.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">Fed Decision in March?</text><text x="556.25" y="165.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">Fed Decision in April?</text><line x1="54" x2="628" y1="140.41379310344828" y2="140.41379310344828" stroke="var(--ink-3)" stroke-width="1.1" class="rc-zero-axis"/><g class="rc-legend"><rect x="54" y="3" width="9" height="9" rx="2" fill="var(--accent)"/><text x="67.00" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">加息</text><rect x="102" y="3" width="9" height="9" rx="2" fill="var(--violet)"/><text x="115.00" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">维持</text><rect x="150" y="3" width="9" height="9" rx="2" fill="var(--cyan)"/><text x="163.00" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">降息</text></g><g clip-path="url(#policy-probabilities-clip)"><rect x="74.09" y="48.952586206896555" width="103.32" height="91.46120689655173" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-positive rc-bar-stacked" data-series="加息" data-category="Fed Decision in December?" data-value="96.45"><title>Fed Decision in December? / 加息: 96.45</title></rect><rect x="74.09" y="45.87068965517241" width="103.32" height="3.0818965517241423" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive rc-bar-stacked" data-series="维持" data-category="Fed Decision in December?" data-value="3.25"><title>Fed Decision in December? / 维持: 3.25</title></rect><rect x="74.09" y="45.58620689655173" width="103.32" height="0.2844827586206833" rx="1.5" fill="var(--cyan)" class="rc-bar rc-bar-positive rc-bar-stacked" data-series="降息" data-category="Fed Decision in December?" data-value="0.3"><title>Fed Decision in December? / 降息: 0.3</title></rect><rect x="217.59" y="82.1896551724138" width="103.32" height="58.22413793103449" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-positive rc-bar-stacked" data-series="加息" data-category="Fed Decision in January?" data-value="61.4"><title>Fed Decision in January? / 加息: 61.4</title></rect><rect x="217.59" y="47.39741379310344" width="103.32" height="34.792241379310354" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive rc-bar-stacked" data-series="维持" data-category="Fed Decision in January?" data-value="36.69"><title>Fed Decision in January? / 维持: 36.69</title></rect><rect x="217.59" y="45.58620689655173" width="103.32" height="1.8112068965517096" rx="1.5" fill="var(--cyan)" class="rc-bar rc-bar-positive rc-bar-stacked" data-series="降息" data-category="Fed Decision in January?" data-value="1.91"><title>Fed Decision in January? / 降息: 1.91</title></rect><rect x="361.09000000000003" y="86.23879310344827" width="103.32" height="54.17500000000001" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-positive rc-bar-stacked" data-series="加息" data-category="Fed Decision in March?" data-value="57.13"><title>Fed Decision in March? / 加息: 57.13</title></rect><rect x="361.09000000000003" y="51.60775862068965" width="103.32" height="34.63103448275862" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive rc-bar-stacked" data-series="维持" data-category="Fed Decision in March?" data-value="36.52"><title>Fed Decision in March? / 维持: 36.52</title></rect><rect x="361.09000000000003" y="45.58620689655173" width="103.32" height="6.021551724137922" rx="1.5" fill="var(--cyan)" class="rc-bar rc-bar-positive rc-bar-stacked" data-series="降息" data-category="Fed Decision in March?" data-value="6.35"><title>Fed Decision in March? / 降息: 6.35</title></rect><rect x="504.59000000000003" y="116.05258620689656" width="103.32" height="24.36120689655172" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-positive rc-bar-stacked" data-series="加息" data-category="Fed Decision in April?" data-value="25.69"><title>Fed Decision in April? / 加息: 25.69</title></rect><rect x="504.59000000000003" y="57.56293103448276" width="103.32" height="58.489655172413805" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive rc-bar-stacked" data-series="维持" data-category="Fed Decision in April?" data-value="61.68"><title>Fed Decision in April? / 维持: 61.68</title></rect><rect x="504.59000000000003" y="45.58620689655173" width="103.32" height="11.97672413793103" rx="1.5" fill="var(--cyan)" class="rc-bar rc-bar-positive rc-bar-stacked" data-series="降息" data-category="Fed Decision in April?" data-value="12.63"><title>Fed Decision in April? / 降息: 12.63</title></rect></g></svg></figure><div class="rf-cap">同一会议全部兄弟市场归一化；市场定价不是联储承诺。</div></div></section><h3 data-sec="scenarios" data-sec-level="3">十、情景分析与验证指标</h3>
+<h4>基准情形：目标缺口收窄，12 月加息、1 月观察</h4>
+<p>核心 PCE 环比逐步降至 0.24%、0.22%，同比到 1 月约 3.07%。政策选择是 12 月加息 25bp，1 月暂停并保留 3 月继续收紧的选项。</p>
+<h4>较快降温情形：月度增速接近目标相容速度</h4>
+<p>核心 PCE 环比向 0.165%靠近，服务剔除租金连续两个月不超过 0.25%，能源二次传导减弱。1 月核心 PCE 约 2.93%，1 月暂停的确定性提高，但仍不足以支持降息。</p>
+<h4>再加速情形：目标缺口重新扩大</h4>
+<p>核心 PCE 环比重新达到 0.3%以上，能源和高科技商品推动更广泛的二次涨价，1 月核心 PCE 约 3.27%。12 月 50bp 或 1 月继续加息的风险上升。</p>
+<h4>后续验证顺序</h4>
+<ol><li><strong>核心 PCE 环比与 0.165%的距离</strong>：这是月度动能是否真正接近 2%目标的第一标准。</li><li><strong>核心 PCE 同比目标差距</strong>：观察 12 月、1 月缺口收窄是否兑现，而不是仅看 CPI。</li><li><strong>市场化核心非住房服务和通胀广度</strong>：Waller 特别关注这一部分，决定 50bp 风险是否继续上升。</li><li><strong>能源向商品和服务的二次传导</strong>：若持续至 2027 年，Bowman 的“看穿能源冲击”空间会缩小。</li><li><strong>金融条件与利率敏感部门</strong>：Bowman 和 Jefferson 对暂停的主要约束来自这一侧。</li><li><strong>官员在数据后的正式确认</strong>：尤其是 Waller 是否把 0.296%的核心 CPI 明确解释为触发 50bp 条件。</li></ol>
+<section class="report-figure" data-component-id="scenario-comparison" data-component-type="bar_chart" data-component-section="scenarios"><div class="rf-card"><div class="rf-title">预测期末：核心 PCE 与核心 CPI 情景</div><div class="rf-sub">单位 %；情景值不是市场概率</div><figure id="scenario-comparison-figure" class="rc-chart rc-chart-bar_chart" data-chart-type="bar_chart"><svg id="scenario-comparison-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640.00 180.00" width="640.00" height="180.00" role="img" aria-labelledby="scenario-comparison-title scenario-comparison-desc" data-y-scale="linear" class="rc-chart-svg rc-bar_chart-svg"><title id="scenario-comparison-title">bar chart</title><desc id="scenario-comparison-desc">Static bar_chart chart rendered without JavaScript.</desc><clipPath id="scenario-comparison-clip"><rect x="54" y="38" width="574" height="110"/></clipPath><line x1="54" x2="628" y1="140.41379310344828" y2="140.41379310344828" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="143.41" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">0</text><line x1="54" x2="628" y1="111.41453126647684" y2="111.41453126647684" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="114.41" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">1</text><line x1="54" x2="628" y1="82.41526942950543" y2="82.41526942950543" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="85.42" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">2</text><line x1="54" x2="628" y1="53.416007592534" y2="53.416007592534" stroke="var(--line-1)" stroke-width="0.7" class="rc-grid-line"/><text x="47.00" y="56.42" text-anchor="end" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">3</text><text x="149.67" y="165.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">较快降温</text><text x="341.00" y="165.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">基准</text><text x="532.33" y="165.00" text-anchor="middle" fill="var(--ink-3)" font-size="11" class="rc-axis-tick">再加速</text><line x1="54" x2="628" y1="140.41379310344828" y2="140.41379310344828" stroke="var(--ink-3)" stroke-width="1.1" class="rc-zero-axis"/><g class="rc-legend"><rect x="54" y="3" width="9" height="9" rx="2" fill="var(--accent)"/><text x="67.00" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">核心 PCE</text><rect x="107.2" y="3" width="9" height="9" rx="2" fill="var(--violet)"/><text x="120.20" y="11.00" text-anchor="start" fill="var(--ink-2)" font-size="10">核心 CPI</text></g><g clip-path="url(#scenario-comparison-clip)"><rect x="76.96" y="55.44595592112201" width="72.70666666666668" height="84.96783718232628" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-positive" data-series="核心 PCE" data-category="较快降温" data-value="2.93"><title>较快降温 / 核心 PCE: 2.93</title></rect><rect x="149.66666666666669" y="60.66582305177687" width="72.70666666666668" height="79.74797005167142" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive" data-series="核心 CPI" data-category="较快降温" data-value="2.75"><title>较快降温 / 核心 CPI: 2.75</title></rect><rect x="268.29333333333335" y="51.386059263946024" width="72.70666666666668" height="89.02773383950226" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-positive" data-series="核心 PCE" data-category="基准" data-value="3.07"><title>基准 / 核心 PCE: 3.07</title></rect><rect x="341.0" y="53.99599282927345" width="72.70666666666668" height="86.41780027417484" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive" data-series="核心 CPI" data-category="基准" data-value="2.98"><title>基准 / 核心 CPI: 2.98</title></rect><rect x="459.62666666666667" y="45.58620689655173" width="72.70666666666668" height="94.82758620689656" rx="1.5" fill="var(--accent)" class="rc-bar rc-bar-positive" data-series="核心 PCE" data-category="再加速" data-value="3.27"><title>再加速 / 核心 PCE: 3.27</title></rect><rect x="532.3333333333334" y="47.61615522513972" width="72.70666666666668" height="92.79763787830856" rx="1.5" fill="var(--violet)" class="rc-bar rc-bar-positive" data-series="核心 CPI" data-category="再加速" data-value="3.2"><title>再加速 / 核心 CPI: 3.2</title></rect></g></svg></figure><div class="rf-cap">即使较快降温，核心 PCE 仍约 2.93%；再加速会提高 12 月 50bp 或 1 月继续加息的风险。</div></div></section><h3 data-sec="sources" data-sec-level="3">十一、数据口径与来源</h3>
+<ul><li>CPI 为 BLS 序列，经 FRED 提取；PCE 为 BEA 序列。环比使用季调数据，同比按各口径计算。3 个月和 6 个月年化仅表示动能，不是直接预测。</li><li>联储目标是 <strong>PCE 同比 2%</strong>。报告中的 0.165%为与 2%年复合同相容的月均速度，不是联储公布的月度门槛。</li><li>BLS 未发布 2025 年 10 月 CPI，因此 2025 年 11 月环比和 2026 年 10 月多数官方同比留空。PCE 实绩与即时预测分别标注。</li><li>即时预测：<a href="https://www.clevelandfed.org/indicators-and-data/inflation-nowcasting">Cleveland Fed Inflation Nowcasting</a>，2026-11-19 更新。</li><li>PCE 历史：<a href="https://fred.stlouisfed.org/series/PCEPI">FRED PCEPI</a>、<a href="https://fred.stlouisfed.org/series/PCEPILFE">FRED PCEPILFE</a>；CPI 历史：<a href="https://fred.stlouisfed.org/series/CPIAUCSL">FRED CPIAUCSL</a>、<a href="https://fred.stlouisfed.org/series/CPILFESL">FRED CPILFESL</a>。</li><li>政策文件：<a href="https://www.federalreserve.gov/newsevents/pressreleases/monetary20261028a.htm">2026-10-28 FOMC 声明</a>、<a href="https://www.federalreserve.gov/monetarypolicy/fomcminutes20261028.htm">10 月会议纪要</a>。</li><li>最新讲话原文：<a href="https://www.federalreserve.gov/newsevents/speech/jefferson20261119a.htm">Jefferson 11 月 19 日</a>、<a href="https://www.federalreserve.gov/newsevents/speech/bowman20261110a.htm">Bowman 11 月 10 日</a>、<a href="https://www.federalreserve.gov/newsevents/speech/waller20261110a.htm">Waller 11 月 10 日</a>、<a href="https://www.richmondfed.org/press_room/speeches/thomas_i_barkin/2026/barkin_speech_20261109">Barkin 11 月 9 日</a>、<a href="https://www.federalreserve.gov/newsevents/speech/warsh20261116a.htm">Warsh 11 月 16 日</a>。</li><li>仅有日历而尚无正式全文的事件不作意图推断。所有“推导”均为本报告基于公开讲话和数据所作的条件式分析，不代表相关人员或 FOMC 的正式承诺。</li><li>利率概率为 Polymarket 2026-11-19 快照；不是实时价格，也不是联储承诺。本报告不构成交易建议。</li></ul>
+    </section>
+  </main>
+  <script id="chart-data" type="application/json">{}</script>
+  <script id="component-manifest" type="application/json">{"plan_version": "html-report-components/1", "build_id": "20261120T163832-47f1ea1e", "components": [{"id": "summary-hero", "type": "summary_hero", "section": "hero", "placement": "section_end", "legacy_titles": [], "kind": "figure", "count": "one", "required": true}, {"id": "source-health", "type": "metric_grid", "section": "hero", "placement": "section_end", "legacy_titles": [], "kind": "figure", "count": "one", "required": true}, {"id": "hero-metrics", "type": "metric_grid", "section": "hero", "placement": "section_end", "legacy_titles": [], "kind": "figure", "count": "one", "required": true}, {"id": "mom-history", "type": "line_chart", "section": "history", "placement": "section_end", "legacy_titles": [], "kind": "figure", "count": "one", "required": true}, {"id": "yoy-history", "type": "line_chart", "section": "history", "placement": "section_end", "legacy_titles": [], "kind": "figure", "count": "one", "required": true}, {"id": "energy-history", "type": "line_chart", "section": "history", "placement": "section_end", "legacy_titles": [], "kind": "figure", "count": "one", "required": true}, {"id": "pce-yoy-history", "type": "line_chart", "section": "pce_target", "placement": "section_end", "legacy_titles": [], "kind": "figure", "count": "one", "required": true}, {"id": "pce-target-gap", "type": "bar_chart", "section": "pce_target", "placement": "section_end", "legacy_titles": [], "kind": "figure", "count": "one", "required": true}, {"id": "pce-target-mom", "type": "line_chart", "section": "pce_target", "placement": "section_end", "legacy_titles": [], "kind": "figure", "count": "one", "required": true}, {"id": "latest-marginal", "type": "diverging_bar", "section": "marginal", "placement": "section_end", "legacy_titles": [], "kind": "figure", "count": "one", "required": true}, {"id": "momentum-compare", "type": "bar_chart", "section": "rotation", "placement": "section_end", "legacy_titles": [], "kind": "figure", "count": "one", "required": true}, {"id": "momentum-gap", "type": "diverging_bar", "section": "rotation", "placement": "section_end", "legacy_titles": [], "kind": "figure", "count": "one", "required": true}, {"id": "forecast-metrics", "type": "metric_grid", "section": "forecast", "placement": "section_end", "legacy_titles": [], "kind": "figure", "count": "one", "required": true}, {"id": "forecast-band", "type": "range_band", "section": "forecast", "placement": "section_end", "legacy_titles": [], "kind": "figure", "count": "one", "required": true}, {"id": "pce-forecast-band", "type": "range_band", "section": "forecast", "placement": "section_end", "legacy_titles": [], "kind": "figure", "count": "one", "required": true}, {"id": "speaker-cards", "type": "card_grid", "section": "speakers", "placement": "section_end", "legacy_titles": [], "kind": "figure", "count": "one", "required": true}, {"id": "policy-probabilities", "type": "stacked_bar", "section": "policy", "placement": "section_end", "legacy_titles": [], "kind": "figure", "count": "one", "required": true}, {"id": "scenario-comparison", "type": "bar_chart", "section": "scenarios", "placement": "section_end", "legacy_titles": [], "kind": "figure", "count": "one", "required": true}], "composed": []}</script>
+<script id="render-manifest" type="application/json">{"contract_version": "us-cpi-pce-fed-intent/2.0.0", "build_id": "20261120T163832-47f1ea1e", "sections": ["hero", "history", "pce_target", "marginal", "rotation", "drivers", "forecast", "speakers", "policy", "scenarios", "sources"], "hooks": [], "unmatched_reasons": ["no_kline_data", "no_records_in_window", "suspended", "not_in_universe", "name_ambiguous", "no_payload"], "content_contract": {}}</script>
+<script>
+(function () {
+  const manifestEl = document.getElementById("render-manifest");
+  let manifest = null;
+  try { manifest = JSON.parse(manifestEl ? manifestEl.textContent : "null"); }
+  catch (e) { manifest = null; }
+
+  const api = {
+    manifest: manifest,
+    attestations: {},
+    elements: {},
+    errors: [],
+    finalized: false
+  };
+
+  /* Record a failure. Anything that reaches here forces render-status=error. */
+  api.fail = function (scope, message, detail) {
+    api.errors.push({
+      scope: String(scope || "unknown"),
+      message: String(message || ""),
+      detail: detail === undefined ? null : detail
+    });
+  };
+
+  /* A hook reports what it did. `el` (or `els`) is the DOM node it inserted;
+     it is kept out of the JSON payload and used for the placement assertion. */
+  api.attest = function (name, result) {
+    const r = result || {};
+    const els = r.els || (r.el ? [r.el] : []);
+    api.elements[name] = els;
+    api.attestations[name] = {
+      rendered: Number(r.rendered != null ? r.rendered : els.length),
+      matched: Number(r.matched != null ? r.matched : (r.rendered != null ? r.rendered : els.length)),
+      expected: r.expected == null ? null : Number(r.expected),
+      unmatched: Array.isArray(r.unmatched) ? r.unmatched : [],
+      note: r.note || ""
+    };
+  };
+
+  window.__render = api;
+})();
+</script>
+<script>
+(function () {
+  const root = document.getElementById("report-body");
+  const api = {};
+
+  /* The heading that owns a section key, or null. */
+  api.head = function (key) {
+    return root ? root.querySelector('[data-sec="' + key + '"]') : null;
+  };
+
+  /* The first heading at the same or a higher level after the section head —
+     i.e. where this section stops. Null means "runs to the end of the body".
+     Sections are not wrapped in a container element on purpose: wrapping would
+     change nextElementSibling traversal for every existing decoration. */
+  api.end = function (key) {
+    const head = api.head(key);
+    if (!head) return null;
+    const level = Number(head.dataset.secLevel || head.tagName.slice(1));
+    let cur = head.nextElementSibling;
+    while (cur) {
+      const m = /^H([1-6])$/.exec(cur.tagName || "");
+      if (m && Number(m[1]) <= level) return cur;
+      cur = cur.nextElementSibling;
+    }
+    return null;
+  };
+
+  /* Every top-level block belonging to the section, in document order. */
+  api.blocks = function (key) {
+    const head = api.head(key);
+    if (!head) return [];
+    const stop = api.end(key);
+    const out = [];
+    let cur = head.nextElementSibling;
+    while (cur && cur !== stop) { out.push(cur); cur = cur.nextElementSibling; }
+    return out;
+  };
+
+  /* The last top-level block of the section — the insertion point for anything
+     that belongs at the section's end. Falls back to the heading itself when
+     the section has no body yet. */
+  api.tail = function (key) {
+    const blocks = api.blocks(key);
+    return blocks.length ? blocks[blocks.length - 1] : api.head(key);
+  };
+
+  /* First matching descendant inside the section (e.g. its table). */
+  api.find = function (key, selector) {
+    for (const block of api.blocks(key)) {
+      if (block.matches && block.matches(selector)) return block;
+      const hit = block.querySelector ? block.querySelector(selector) : null;
+      if (hit) return hit;
+    }
+    return null;
+  };
+
+  /* Placement predicate used by hooks and by the deploy gate: is `el` inside
+     the document range owned by `key`? */
+  api.contains = function (key, el) {
+    const head = api.head(key);
+    if (!head || !el) return false;
+    const after = head.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING;
+    if (!after) return false;
+    const stop = api.end(key);
+    if (!stop) return true;
+    return Boolean(stop.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING);
+  };
+
+  window.__sec = api;
+})();
+</script>
+<script>
+(function () {
+  const root = document.getElementById("report-body");
+  if (!root) return;
+
+  /* hide standalone "---" separator paragraphs */
+  root.querySelectorAll("p").forEach(p => {
+    const txt = p.textContent.trim();
+    if (/^-{3,}$/.test(txt)) { p.style.display = "none"; p.setAttribute("aria-hidden", "true"); }
+  });
+
+  /* rotate h2 accent hue across the six theme colors */
+  let h2Idx = 0;
+  root.querySelectorAll("h2").forEach(h => { h.setAttribute("data-idx", String(h2Idx % 6)); h2Idx += 1; });
+
+  /* colorize numeric and star-rating table cells (domain-specific pill rules
+     live in each skill's add_ui_decoration block) */
+  root.querySelectorAll("td").forEach(td => {
+    const trimmed = td.textContent.trim();
+    if (!trimmed || td.children.length > 0) return;
+    if (/^[★☆]+$/.test(trimmed)) {
+      const filled = (trimmed.match(/★/g) || []).length;
+      const total = Math.max(filled, 3);
+      let h = "";
+      for (let i = 0; i < total; i++) {
+        h += i < filled ? '<span class="stars">★</span>' : '<span class="stars dim">★</span>';
+      }
+      td.innerHTML = h;
+      return;
+    }
+    const signed = trimmed.match(/^([+\-])(\d[\d,]*\.?\d*)\s*(%|pct|x|倍|亿|万亿|分位)?$/);
+    if (signed) {
+      td.innerHTML = `<span class="${signed[1] === "+" ? "num-pos" : "num-neg"}">${trimmed}</span>`;
+      return;
+    }
+    if (/[+\-]\d/.test(trimmed)) {
+      td.innerHTML = td.innerHTML.replace(/([+\-])(\d+(?:[\.,]\d+)?)(%|pct|倍|x)?/g,
+        (_, sign, num, unit) => `<span class="${sign === "+" ? "num-pos" : "num-neg"}">${sign}${num}${unit || ""}</span>`);
+    }
+  });
+
+  /* expose the chart-data envelope under window.__chartData for ChartHook JS.
+     A parse failure here blanks *every* chart on the page while leaving it
+     looking perfectly normal, so it is reported rather than swallowed. */
+  const dataEl = document.getElementById("chart-data");
+  if (!dataEl) {
+    if (window.__render) window.__render.fail("chart-data", "chart-data script block is missing from the page");
+    window.__chartData = {};
+    return;
+  }
+  try { window.__chartData = JSON.parse(dataEl.textContent || "{}"); }
+  catch (e) {
+    window.__chartData = {};
+    if (window.__render) {
+      window.__render.fail("chart-data", "chart-data payload is not valid JSON — every hook will draw nothing", String(e));
+    }
+  }
+})();
+  </script>
+
+
+<script>
+(function () {
+  const manifestNode = document.getElementById('component-manifest');
+  if (!manifestNode) return;
+  const report = { status: 'ok', problems: [], components: {}, lazy: { pending: 0, resolved: 0, failed: 0 } };
+  document.documentElement.setAttribute('data-component-lazy-state', 'ok');
+
+  function flushReport() {
+    if (report.problems.length) report.status = 'error';
+    const node = document.getElementById('component-report') || document.createElement('script');
+    node.id = 'component-report';
+    node.type = 'application/json';
+    node.textContent = JSON.stringify(report);
+    if (!node.parentNode) document.body.appendChild(node);
+    window.__componentAudit = report;
+    document.documentElement.setAttribute('data-component-lazy-state',
+      report.lazy.pending ? 'pending' : (report.lazy.failed ? 'error' : 'ok'));
+  }
+  function problem(id, message) {
+    report.problems.push({ scope: 'component:' + id, message: message });
+  }
+
+  function findComponent(id) {
+    return Array.from(document.querySelectorAll('[data-component-id]')).filter(
+      el => el.dataset.componentId === id
+    );
+  }
+
+  function findSection(key, legacyTitles) {
+    const stamped = Array.from(document.querySelectorAll('[data-sec]')).find(
+      el => el.dataset.sec === key
+    );
+    if (stamped) return stamped;
+    const titles = Array.isArray(legacyTitles) ? legacyTitles : [];
+    return Array.from(document.querySelectorAll('#report-body h2,#report-body h3,#report-body h4')).find(
+      heading => titles.some(title => heading.textContent.includes(title))
+    ) || null;
+  }
+
+  function follows(anchor, node) {
+    return Boolean(anchor.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }
+
+  function placementValid(el, spec, heading) {
+    if (!heading) return false;
+    if (spec.placement === 'before') return follows(el, heading);
+    if (!follows(heading, el)) return false;
+    const level = Number(heading.tagName.slice(1)) || 6;
+    let node = heading.nextElementSibling;
+    while (node && node !== el) {
+      const match = /^H([1-6])$/.exec(node.tagName || '');
+      if (match && (spec.placement === 'after' || Number(match[1]) <= level)) return false;
+      node = node.nextElementSibling;
+    }
+    return node === el;
+  }
+
+  try {
+    const manifest = JSON.parse(manifestNode.textContent || '{}');
+    (manifest.components || []).forEach(spec => {
+      if (spec.type === 'summary_hero') {
+        const hero = document.querySelector('#report-body .summary-card');
+        if (hero) {
+          hero.dataset.componentId = spec.id;
+          hero.dataset.componentType = spec.type;
+        }
+      }
+    });
+    (manifest.components || []).forEach(spec => {
+      const matches = findComponent(spec.id);
+      if (spec.kind === 'decoration') {
+        const heading = findSection(spec.section, spec.legacy_titles);
+        let sourceRequired = Boolean(spec.required);
+        if (!sourceRequired && heading && spec.type === 'summary_hero') sourceRequired = true;
+        if (!sourceRequired && heading && spec.type === 'card_grid') {
+          const level = Number(heading.tagName.slice(1)) || 6;
+          let node = heading.nextElementSibling;
+          while (node) {
+            const match = /^H([1-6])$/.exec(node.tagName || '');
+            if (match && Number(match[1]) <= level) break;
+            if (node.tagName === 'OL') { sourceRequired = true; break; }
+            node = node.nextElementSibling;
+          }
+        }
+        const optional = !sourceRequired;
+        const detail = {
+          present: matches.length === 1 || (optional && matches.length === 0),
+          placement: true,
+          optional: optional,
+        };
+        report.components[spec.id] = detail;
+        if (matches.length > 1 || (spec.required && matches.length !== 1) ||
+            (spec.count === 'one' && !optional && matches.length !== 1)) {
+          problem(spec.id, 'decoration expected one runtime root, found ' + matches.length);
+        }
+        return;
+      }
+      const detail = { present: matches.length === 1, placement: false };
+      report.components[spec.id] = detail;
+      if (matches.length !== 1) {
+        problem(spec.id, 'expected one component root, found ' + matches.length);
+        return;
+      }
+      const el = matches[0];
+      const heading = findSection(spec.section, spec.legacy_titles);
+      detail.placement = placementValid(el, spec, heading);
+      if (!detail.placement) {
+        problem(spec.id, 'component is missing from section [' + spec.section + '] or violates ' + spec.placement);
+      }
+      if (el.dataset.componentType !== spec.type) {
+        problem(spec.id, 'component type mismatch: ' + el.dataset.componentType + ' != ' + spec.type);
+      }
+    });
+    (manifest.composed || []).forEach(relation => {
+      const hosts = findComponent(relation.host);
+      if (hosts.length !== 1) {
+        problem(relation.overlay, 'overlay host is missing or duplicated: ' + relation.host);
+        return;
+      }
+      const marks = Array.from(hosts[0].querySelectorAll('[data-overlay-id]')).filter(
+        el => el.dataset.overlayId === relation.overlay
+      );
+      report.components[relation.overlay] = {
+        present: marks.length > 0,
+        placement: true,
+        host: relation.host,
+        count: marks.length,
+      };
+      if (!marks.length) problem(relation.overlay, 'overlay has no rendered mark inside host ' + relation.host);
+    });
+  } catch (error) {
+    problem('manifest', String((error && error.message) || error));
+  }
+
+  document.querySelectorAll('[data-window-select]').forEach(button => {
+    button.addEventListener('click', () => {
+      const scope = button.closest('[data-component-id]') || document;
+      const value = button.dataset.windowSelect;
+      scope.querySelectorAll('[data-window-select]').forEach(item => {
+        item.setAttribute('aria-pressed', String(item.dataset.windowSelect === value));
+      });
+      scope.querySelectorAll('[data-window-panel]').forEach(panel => {
+        panel.hidden = panel.dataset.windowPanel !== value;
+      });
+    });
+  });
+
+  document.querySelectorAll('[data-explorer]').forEach(explorer => {
+    const items = Array.from(explorer.querySelectorAll('[data-master-item]'));
+    const details = Array.from(explorer.querySelectorAll('[data-detail-for]'));
+    const controls = Array.from(explorer.querySelectorAll('[data-filter-key]'));
+    const sortControl = explorer.querySelector('[data-sort-mode]');
+    const groupControl = explorer.querySelector('[data-group-mode]');
+    const list = explorer.querySelector('.rc-master-list > ol');
+    const more = explorer.querySelector('[data-more]');
+    const pageSize = Math.max(1, Number(explorer.dataset.pageSize) || 120);
+    let limit = pageSize;
+    let selected = explorer.dataset.initialSelect === 'first' ? '' : (explorer.dataset.initialSelect || '');
+
+    function selectedQueries(control) {
+      if (control.multiple) {
+        return Array.from(control.selectedOptions).map(option => option.value.toLowerCase()).filter(Boolean);
+      }
+      const query = String(control.value || '').trim().toLowerCase();
+      return query ? [query] : [];
+    }
+
+    function matches(item) {
+      return controls.every(control => {
+        const queries = selectedQueries(control);
+        if (!queries.length || queries.includes('__all__')) return true;
+        const key = control.dataset.filterKey;
+        if (key === 'search') return queries.some(query => item.textContent.toLowerCase().includes(query));
+        const actual = String(item.getAttribute('data-' + key) || '').toLowerCase();
+        if (queries.every(query => query === 'true' || query === 'false')) {
+          return queries.includes(actual || 'false');
+        }
+        const values = actual.split('|');
+        return queries.some(query => values.includes(query));
+      });
+    }
+
+    function compare(mode, a, b) {
+      const av = a.getAttribute('data-sort-' + mode) || '';
+      const bv = b.getAttribute('data-sort-' + mode) || '';
+      const an = Number(av), bn = Number(bv);
+      if (av !== '' && bv !== '' && Number.isFinite(an) && Number.isFinite(bn) && an !== bn) return an - bn;
+      const compared = av.localeCompare(bv, 'zh-CN', { numeric: true });
+      return compared || Number(a.dataset.index) - Number(b.dataset.index);
+    }
+
+    function orderedItems() {
+      const mode = sortControl ? sortControl.value : 'input';
+      const group = groupControl ? groupControl.value : 'flat';
+      const ordered = items.slice().sort((a, b) => compare(mode, a, b));
+      if (group && group !== 'flat' && group !== 'input') {
+        ordered.sort((a, b) => {
+          const av = a.getAttribute('data-' + group) || '';
+          const bv = b.getAttribute('data-' + group) || '';
+          return av.localeCompare(bv, 'zh-CN', { numeric: true }) || compare(mode, a, b);
+        });
+      }
+      return ordered;
+    }
+
+    function loadLazy(detail) {
+      const target = detail.querySelector('[data-lazy-url]');
+      if (!target || target.dataset.lazyLoaded === 'true' || target.dataset.lazyLoaded === 'loading' || target.dataset.lazyLoaded === 'error') return;
+      target.dataset.lazyLoaded = 'loading';
+      target.textContent = '加载中…';
+      report.lazy.pending += 1;
+      flushReport();
+      let url;
+      try {
+        url = new URL(target.dataset.lazyUrl, document.baseURI);
+        if (url.origin !== location.origin) throw new Error('cross-origin lazy data is not allowed');
+      } catch (error) {
+        target.dataset.lazyLoaded = 'error';
+        target.textContent = '数据地址无效或跨源，请使用直接读取链接。';
+        report.lazy.pending = Math.max(0, report.lazy.pending - 1);
+        report.lazy.failed += 1;
+        problem(detail.dataset.detailFor || 'lazy', 'invalid or cross-origin lazy data URL');
+        flushReport();
+        return;
+      }
+      fetch(url.href, { cache: 'no-cache' }).then(response => {
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        return response.json();
+      }).then(payload => {
+        target.textContent = typeof payload === 'string' ? payload :
+          (payload && typeof payload.text === 'string' ? payload.text : JSON.stringify(payload, null, 2));
+        target.dataset.lazyLoaded = 'true';
+        report.lazy.pending = Math.max(0, report.lazy.pending - 1);
+        report.lazy.resolved += 1;
+        flushReport();
+      }).catch(error => {
+        target.textContent = '详细数据加载失败：' + String((error && error.message) || error);
+        target.dataset.lazyLoaded = 'error';
+        report.lazy.pending = Math.max(0, report.lazy.pending - 1);
+        report.lazy.failed += 1;
+        problem(detail.dataset.detailFor || 'lazy', 'lazy load failed: ' + String((error && error.message) || error));
+        flushReport();
+      });
+    }
+
+    function select(id) {
+      selected = id;
+      items.forEach(item => item.setAttribute('aria-current', String(item.dataset.itemId === id)));
+      details.forEach(detail => {
+        detail.hidden = detail.dataset.detailFor !== id;
+        if (!detail.hidden) loadLazy(detail);
+      });
+    }
+
+    function apply() {
+      const ordered = orderedItems();
+      const visible = ordered.filter(matches);
+      const selectedIndex = visible.findIndex(item => item.dataset.itemId === selected);
+      if (selectedIndex >= limit) limit = (Math.floor(selectedIndex / pageSize) + 1) * pageSize;
+      const pageItems = visible.slice(0, limit);
+      ordered.forEach(item => { item.hidden = !matches(item) || visible.indexOf(item) >= limit; });
+      if (list) ordered.forEach(item => list.appendChild(item));
+      if (list) {
+        list.querySelectorAll('[data-runtime-group]').forEach(node => node.remove());
+        const group = groupControl ? groupControl.value : 'flat';
+        if (group && group !== 'flat' && group !== 'input') {
+          let previous = null;
+          visible.slice(0, limit).forEach(item => {
+            const value = item.getAttribute('data-' + group) || '未分组';
+            if (value !== previous) {
+              const heading = document.createElement('li');
+              heading.className = 'rc-runtime-group';
+              heading.dataset.runtimeGroup = group;
+              heading.textContent = value;
+              list.insertBefore(heading, item);
+              previous = value;
+            }
+          });
+        }
+      }
+      if (more) more.hidden = visible.length <= limit;
+      if (!pageItems.some(item => item.dataset.itemId === selected)) {
+        select(pageItems.length ? pageItems[0].dataset.itemId : '');
+      } else {
+        select(selected);
+      }
+      const empty = explorer.querySelector('[data-filter-empty]');
+      if (empty) empty.hidden = visible.length > 0;
+    }
+
+    items.forEach(item => item.addEventListener('click', () => select(item.dataset.itemId)));
+    controls.forEach(control => control.addEventListener('input', () => { limit = pageSize; apply(); }));
+    controls.forEach(control => control.addEventListener('change', () => { limit = pageSize; apply(); }));
+    [sortControl, groupControl].filter(Boolean).forEach(control => {
+      control.addEventListener('change', () => { limit = pageSize; apply(); });
+    });
+    if (more) more.addEventListener('click', () => { limit += pageSize; apply(); });
+    apply();
+    explorer.dataset.componentEnhanced = 'true';
+  });
+
+  flushReport();
+})();
+
+</script>
+<script>
+(function () {
+  const api = window.__render;
+  if (!api) return;
+
+  function finalize() {
+    const manifest = api.manifest;
+    const problems = api.errors.slice();
+    const detail = {
+      hooks: {},
+      sections: {},
+      content_contract: (manifest && manifest.content_contract) || {}
+    };
+
+    function fail(scope, message, extra) {
+      problems.push({ scope: scope, message: message, detail: extra === undefined ? null : extra });
+    }
+
+    if (!manifest) {
+      fail("manifest", "render-manifest missing or unparseable — the page cannot prove what it should contain");
+    } else {
+      const reasons = manifest.unmatched_reasons || [];
+
+      (manifest.sections || []).forEach(function (key) {
+        const present = Boolean(window.__sec && window.__sec.head(key));
+        detail.sections[key] = present;
+        if (!present) fail("section:" + key, "section anchor [data-sec=\"" + key + "\"] is not in the DOM");
+      });
+
+      (manifest.hooks || []).forEach(function (spec) {
+        const att = api.attestations[spec.name];
+        if (!att) {
+          /* The blind spot this whole mechanism exists for: no check-in at all
+             (script stripped, hook returned early, exception before attest). */
+          fail("hook:" + spec.name, "hook did not check in — it never ran, returned early, or its script was stripped");
+          detail.hooks[spec.name] = { checked_in: false };
+          return;
+        }
+        const row = {
+          checked_in: true,
+          rendered: att.rendered,
+          matched: att.matched,
+          expected: att.expected,
+          unmatched: att.unmatched,
+          placed_in: spec.target_sec
+        };
+        detail.hooks[spec.name] = row;
+
+        if (att.rendered !== att.matched) {
+          fail("hook:" + spec.name, "rendered (" + att.rendered + ") != matched (" + att.matched + ") — data resolved but not drawn");
+        }
+        if (spec.expect_count != null && att.rendered !== spec.expect_count) {
+          fail("hook:" + spec.name, "expected exactly " + spec.expect_count + " rendered, got " + att.rendered);
+        }
+        if (spec.expect_min != null && att.rendered < spec.expect_min) {
+          fail("hook:" + spec.name, "expected at least " + spec.expect_min + " rendered, got " + att.rendered);
+        }
+        if (att.expected != null && att.expected !== att.matched + att.unmatched.length) {
+          fail("hook:" + spec.name, "unmatched ledger does not close: expected " + att.expected +
+               " != matched " + att.matched + " + unmatched " + att.unmatched.length);
+        }
+        att.unmatched.forEach(function (item) {
+          const reason = item && item.reason;
+          if (!reason) {
+            fail("hook:" + spec.name, "unmatched entry without a reason", item);
+          } else if (reasons.length && reasons.indexOf(reason) < 0) {
+            fail("hook:" + spec.name, "unmatched reason \"" + reason + "\" is outside the declared set", item);
+          }
+        });
+
+        /* Placement: the inserted node must live inside its declared section.
+           A chart appended to the end of the document fails right here. */
+        const els = api.elements[spec.name] || [];
+        if (!els.length) {
+          if (att.rendered > 0) fail("hook:" + spec.name, "attested " + att.rendered + " rendered but reported no element for placement");
+        } else if (window.__sec) {
+          els.forEach(function (el, idx) {
+            if (!el || !el.isConnected) {
+              fail("hook:" + spec.name, "rendered element #" + idx + " is not attached to the document");
+            } else if (!window.__sec.contains(spec.target_sec, el)) {
+              fail("hook:" + spec.name, "rendered element #" + idx + " is outside section [" + spec.target_sec + "]");
+            }
+          });
+        }
+      });
+    }
+
+    const status = problems.length ? "error" : "ok";
+    document.documentElement.setAttribute("data-render-status", status);
+    document.documentElement.setAttribute("data-render-contract", manifest ? manifest.contract_version : "unknown");
+    const report = {
+      status: status,
+      contract_version: manifest ? manifest.contract_version : null,
+      build_id: manifest ? manifest.build_id : null,
+      checked_at: new Date().toISOString(),
+      problems: problems,
+      detail: detail
+    };
+    let node = document.getElementById("render-report");
+    if (!node) {
+      node = document.createElement("script");
+      node.id = "render-report";
+      node.type = "application/json";
+      document.body.appendChild(node);
+    }
+    node.textContent = JSON.stringify(report);
+    api.finalized = true;
+    api.report = report;
+    return report;
+  }
+
+  api.finalize = finalize;
+  try {
+    finalize();
+  } catch (e) {
+    document.documentElement.setAttribute("data-render-status", "error");
+    const node = document.createElement("script");
+    node.id = "render-report";
+    node.type = "application/json";
+    node.textContent = JSON.stringify({
+      status: "error",
+      problems: [{ scope: "finalizer", message: String((e && e.message) || e), detail: null }]
+    });
+    document.body.appendChild(node);
+  }
+})();
+</script>
+</body>
+</html>

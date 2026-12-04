@@ -292,7 +292,7 @@ python scripts/_shared/skill_runtime/runner.py --skill-root . run report.render-
 - **升级阶梯板**紧跟路径板：`escalation_rung` / `econ_war_rung` 两条 1-10 阶梯按路径行同款整行显示（行背景填充=档位进度、每 10% 一档刻度、隔日档位差 chip、近 16 期档位走势）。
 - **关键时间节点轴**挂在「主战线」之前：watchboard `next_nodes` 按日期铺在水平轴上，按影响渠道着色（战争路径/去升级/能源/市场/大国核/并行战线），同日节点自动分车道堆叠，悬停看完整名称与 affects。
 - **关键事件卡片**：战况速览的「今日边际变化」编号列表在浏览时升级为带序号的卡片（纯 view-time 装饰，JS 被拦截时退化为原列表）。
-- 两块图都是构建时静态 SVG/HTML（同 ai_daily 双轴图的理由），不靠运行时 JS；配置键 `path_board: true` 优先于旧的 `probability_chart` 小图，看板建成时小图自动跳过。
+- 三类图都是构建时静态 SVG/HTML（同 ai_daily 双轴图的理由），不靠运行时 JS；配置键 `path_board: true` 优先于旧的 `probability_chart` 小图，看板建成时小图自动跳过。
 
 `ai_daily` 的渲染配置启用**两张双轴图**，同样只要把当天 watchboard 传进来（回写 state 之后再渲染，图才是今天的）：
 
@@ -309,7 +309,7 @@ python scripts/_shared/skill_runtime/runner.py --skill-root . run report.render-
 - 两张图都是**构建时生成的静态 SVG**，不靠运行时 JS，所以 pushplus 推到微信、导出 PDF、邮件里照样看得见（这也是它们不走 `ChartHook` 的原因）。
 - 缺字段只退化不报错：没有 watchboard 就两张都不画；取不到 `report_state` 历史就只留定位图；没有 `graduation` 的矢量画在格子正中。
 
-渲染框架来自仓库通用 `shared/html_report`（随 `shared` bundle 同步到 `scripts/_shared/html_report/`），与 A 股各 skill 共用同一套主题与图表工具；新增样式主题只需在该目录 `themes/` 下放一个 CSS 文件。
+渲染框架来自仓库通用 `shared/html_report`（随 `shared` bundle 同步到 `scripts/_shared/html_report/`），与 A 股各 skill 共用同一套主题与图表工具；新增样式主题只需在该目录 `themes/` 下放一个 CSS 文件。本 skill 的 HTML 视觉组件统一由内部数据适配层转成共享 `RenderPlan`：watchboard / report_state 先转为命名数据集，再由注册组件生成静态图和浏览器增强。新增或调整图形时先核对组件目录及参数契约，不在本 skill 另写自由 SVG/JS；`outputs.yaml`、六个 HTML output ID 与既有终端门禁不变。
 
 ## 数据表说明
 

@@ -4,7 +4,56 @@
 
 设计目标:**新 skill 出 HTML 只写一张"薄清单"**——怎么读自己的数据、画哪几张图——其余(命令行、Markdown→HTML、主题、校验、图表工具、染色/hero 装饰)全部由本包提供。
 
-## 一张薄清单长什么样
+## 声明式组件计划（RenderPlan）
+
+Agent 不直接写 SVG、HTML 或 ChartHook JS，而是选择已注册组件、提供命名数据集和稳定章节锚点。共享层负责参数校验、静态 SVG/HTML、浏览器增强、组件 manifest 和位置验收；现有 `ChartHook` / `StaticFigure` API 保留给尚未迁移的 skill。
+
+```python
+from html_report import RenderPlan
+
+plan = RenderPlan(
+    datasets={
+        "members": {
+            "columns": [{"key": "name", "label": "名称"}],
+            "rows": [{"name": "示例"}],
+        }
+    },
+    components=[{
+        "id": "member-table",
+        "type": "data_table",
+        "purpose": "精确对照成员名称",
+        "dataset": "members",
+        "anchor": {"section": "hero", "placement": "section_end"},
+        "options": {},
+        "encoding": {},
+        "empty_policy": "error",
+        "on_missing_anchor": "error",
+    }],
+)
+builder.add_render_plan(plan)
+```
+
+组件目录可用 `python3 -m html_report.component_registry` 查看，共 42 项：
+
+- 内容展示：`prose` / `data_table` / `matrix_table` / `status_badge` / `callout` / `summary_hero` / `metric_grid` / `card_grid` / `disclosure` / `version_timeline`
+- 趋势：`line_chart` / `normalized_line` / `xy_line_chart` / `log_line_chart` / `line_area_combo` / `sparkline`
+- 比较：`bar_chart` / `diverging_bar` / `ranked_bar` / `stacked_bar` / `stacked_area` / `progress_scale`
+- 关系与增强：`scatter_plot` / `heat_wall` / `range_band` / `reference_overlay` / `small_multiples`
+- 状态与事件：`state_ribbon` / `state_matrix` / `event_timeline` / `event_calendar` / `lifecycle_swimlane` / `state_timeline`
+- 语义组合：`ohlcv_chart` / `metric_row_board` / `valuation_band` / `credit_curve` / `credit_ladder` / `ordinal_position_map` / `tracking_history` / `master_detail_explorer` / `dashboard_deck`
+
+每个注册条目都包含输入形态、参数白名单、必需参数、组合关系和关键约束；42 项均有真实静态渲染及最小样例测试。`reference_overlay` 必须引用前面已声明且支持叠加的图：折线类合并 `references`，`ohlcv_chart` 合并精确 `event_markers`，不支持的宿主直接报错；合并结果记录在计划返回的 `composed` 中。`small_multiples` 只承载同构子图。
+
+计划遵循以下边界：
+
+- 数据集由领域 adapter 准备，组件不读取 evidence、数据库或选择业务判断。
+- 未知组件、未知参数、重复 ID、非有限数值、缺必需字段会在写 HTML 前失败。
+- 缺失不转零、不前值补齐；`empty_policy=error|empty|omit` 必须显式。
+- 锚点优先使用 `SectionContract` 的 section key。无 section key 的简版可在 `anchor.legacy_titles` 显式声明标题回退；两者都找不到时按 `on_missing_anchor` 处理，核心图默认失败而非追加到文末。
+- 所有组件都有完整静态输出。`components.js` 只做筛选、详情、窗口切换和验收，不承担第二套绘图实现。
+- `dataset="markdown"` 仅用于声明式正文装饰（hero、pill、折叠、版本和有序列表卡）；无 JS 时保留原 Markdown 内容。
+
+## 一张薄清单长什么样（兼容 API）
 
 ```python
 import sys
@@ -40,7 +89,7 @@ if __name__ == "__main__":
 
 `render_report` 统一负责:解析 `--input/--output/--title/--theme/--no-validate/--strict/--gate`、读 Markdown、跑 `build_job`、以"校验失败转 warning 不阻断"的策略渲染(`--strict` 才硬失败)、写文件、打印 JSON 摘要、把异常收成 `error: …` + 退出码 1。`--gate` 强制文本保全校验，不能与 `--no-validate` 混用。
 
-带渲染契约的报告可用 `render_check.py` 跑浏览器门禁。`site` / `online` 阶段必须传 local 审计里的 `--expect-build`，防止同一契约版本下的旧缓存误通过；真实浏览器模式依赖 `playwright` Python 包及 Chromium 浏览器。
+带渲染契约的报告可用 `render_check.py` 跑浏览器门禁。`site` / `online` 阶段必须传 local 审计里的 `--expect-build`，防止同一契约版本下的旧缓存误通过；真实浏览器模式依赖 `playwright` Python 包及 Chromium 浏览器。可用 `HTML_REPORT_CHROME_PATH` 指定已有 Chrome/Chromium；macOS 会优先复用 `/Applications/Google Chrome.app` 中的 Chrome。
 
 报告若把 K 线、行情序列或其它 JSON 拆成同名外置资产，必须通过
 `write_json_asset_bundle()` 写入，并把返回的 `asset_version` 注入页面请求

@@ -51,10 +51,13 @@ function buildKlineCard(member) {
   const code = String(member.ts_code || "").split(".")[0];
   const name = String(member.name || code || "未命名股票");
   const entryDate = isoDate(member.entry_date);
+  const priceAdjustment = String(member.price_adjustment || "前复权");
+  const dataSourceLabel = String(member.data_source_label || "");
+  const sourceSuffix = dataSourceLabel ? ` · ${dataSourceLabel}` : "";
   const firstDate = rows.length ? isoDate(rows[0].trade_date) : "";
   const lastDate = rows.length ? isoDate(rows[rows.length - 1].trade_date) : "";
   const subtitle = rows.length
-    ? `${firstDate} 至 ${lastDate} · ${rows.length}/${requested} 个交易日 · 前复权`
+    ? `${firstDate} 至 ${lastDate} · ${rows.length}/${requested} 个交易日 · ${priceAdjustment}${sourceSuffix}`
     : "暂无 K 线数据";
   const card = CK.card("kline-card", `${name}（${code}）· ${requested} 日 K 线`, subtitle);
   card.dataset.tsCode = String(member.ts_code || "");

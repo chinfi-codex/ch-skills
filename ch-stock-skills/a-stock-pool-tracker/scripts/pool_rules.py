@@ -13,8 +13,8 @@ Bar dict (ascending by trade_date):
 
 Member dict:
     ts_code, name, entry_date, source ('auto'|'manual'), status
-    ('active'|'watch'|'removed'), limit_price, entry_low, launch_price,
-    entry_amount, entry_adj_factor, watch_since
+    ('active'|'watch'|'candidate'|'removed'|'rejected'), limit_price, entry_low, launch_price,
+    entry_amount, entry_adj_factor, entry_gain_5d, watch_since
 """
 
 from __future__ import annotations
@@ -67,6 +67,36 @@ DEFAULT_RULES: dict[str, Any] = {
             "min_pct_chg": -5,
             "fail_buffer_pct": 3,
         },
+    },
+    "shadow_entry": {
+        "max_gain_5d_pct": 18,
+        "amount_max_yi": 30,
+    },
+    "recommendation": {
+        "theme_max_stale_days": 1,
+        "breakout": {
+            "formal_enabled": False,
+            "min_close_above_platform_pct": 1.0,
+            "min_close_location": 0.7,
+            "allowed_theme_states": ["主线确认", "再聚焦"],
+        },
+        "pullback": {
+            "shadow_require_above_ma20": True,
+            "shadow_max_invalidation_distance_pct": 5,
+        },
+    },
+    "capacity": {
+        "max_members": 30,
+        "max_per_theme": 4,
+        "max_new_strong": 3,
+        "max_new_other": 1,
+        "strong_sentiment_min": 60,
+        "max_replacements_per_day": 1,
+        "replacement_score_margin": 10,
+        "rotation_min_age_days": 5,
+        "rotation_no_new_high_days": 5,
+        "rotation_stale_age_days": 10,
+        "bottom_rank_days": 3,
     },
     "track": {
         "lookback_calendar_days": 60,
@@ -510,3 +540,166 @@ def entry_signals(m: dict, rules: dict) -> list[dict]:
                 "also_touched": [k for _, k, _ in sorted(touched)[1:]],
             })
     return out
+
+
+# --------------------------------------------------------------------------- #
+# 5. Shadow entry / signal policy / capacity score
+# --------------------------------------------------------------------------- #
+def shadow_entry_review(facts: dict, rules: dict) -> dict:
+    """Return the experimental entry overlay without changing formal admission."""
+    cfg = rules["shadow_entry"]
+    gain = _f(facts.get("gain_5d_pct"))
+    amount = _f(facts.get("amount_yi"))
+    reasons = []
+    if gain is None or gain >= float(cfg["max_gain_5d_pct"]):
+        reasons.append("shadow_gain_5d")
+    if amount is None or amount > float(cfg["amount_max_yi"]):
+        reasons.append("shadow_amount")
+    return {"shadow_eligible": not reasons, "shadow_reasons": reasons}
+
+
+def _theme_usable(theme: Optional[dict], rules: dict) -> bool:
+    if not theme:
+        return False
+    stale_days = theme.get("stale_days")
+    return stale_days is not None and int(stale_days) <= int(rules["recommendation"]["theme_max_stale_days"])
+
+
+def review_signal_policy(signal: dict, m: dict, member: dict,
+                         theme: Optional[dict], rules: dict) -> dict:
+    """Deterministic policy facts; the model still records the final review.
+
+    formal_eligible controls whether a formal recommendation is allowed.
+    shadow_eligible only marks the experimental cohort used by the backtest.
+    """
+    kind = signal["type"]
+    close = _f(m.get("close"))
+    high, low = _f(m.get("high")), _f(m.get("low"))
+    close_location = None
+    if close is not None and high is not None and low is not None and high > low:
+        close_location = (close - low) / (high - low)
+    invalidation = _f(signal.get("invalidation_price"))
+    risk_distance = (close / invalidation - 1) * 100 if close is not None and invalidation else None
+    facts = {
+        "close_location": _r(close_location, 4),
+        "invalidation_distance_pct": _r(risk_distance),
+        "theme_usable": _theme_usable(theme, rules),
+    }
+    reasons: list[str] = []
+    formal, shadow = False, False
+
+    if kind == "breakout":
+        cfg = rules["recommendation"]["breakout"]
+        platform = _f(m.get("platform_high"))
+        buffer_pct = (close / platform - 1) * 100 if close is not None and platform else None
+        facts["close_above_platform_pct"] = _r(buffer_pct)
+        if buffer_pct is None or buffer_pct < float(cfg["min_close_above_platform_pct"]):
+            reasons.append("breakout_buffer")
+        if close_location is None or close_location < float(cfg["min_close_location"]):
+            reasons.append("breakout_close_location")
+        if not _theme_usable(theme, rules) or (theme or {}).get("state") not in cfg["allowed_theme_states"]:
+            reasons.append("breakout_theme")
+        shadow = not reasons
+        formal = bool(cfg.get("formal_enabled")) and shadow
+        if not cfg.get("formal_enabled"):
+            reasons.insert(0, "breakout_formal_paused")
+        status = "shadow_pass" if shadow else "shadow_only"
+    elif kind == "pullback":
+        cfg = rules["recommendation"]["pullback"]
+        if cfg.get("shadow_require_above_ma20") and m.get("above_ma20") is not True:
+            reasons.append("pullback_below_ma20")
+        max_risk = float(cfg["shadow_max_invalidation_distance_pct"])
+        if risk_distance is None or risk_distance > max_risk:
+            reasons.append("pullback_invalidation_distance")
+        formal, shadow = True, not reasons
+        status = "shadow_pass" if shadow else "watch"
+    else:
+        reasons.append("near_signal_watch_only")
+        status = "watch"
+
+    return {
+        "setup_id": signal_setup_id(member, signal),
+        "formal_eligible": formal,
+        "shadow_eligible": shadow,
+        "policy_status": status,
+        "policy_reasons": reasons,
+        "policy_facts": facts,
+    }
+
+
+def signal_setup_id(member: dict, signal: dict) -> str:
+    kind = "breakout" if signal["type"] in ("breakout", "breakout_near") else "pullback"
+    support = signal.get("support") or "platform"
+    return f"{member['ts_code']}:{member['entry_date']}:{kind}:{support}"
+
+
+def capacity_score(member: dict, m: Optional[dict], theme: Optional[dict],
+                   events: list[dict], signals: list[dict], rules: dict) -> dict:
+    """Deterministic 100-point ranking used only for capacity rotation."""
+    m = m or {}
+    trend = 0
+    trend += 8 if m.get("above_ma20") is True else 0
+    trend += 7 if m.get("above_ma10") is True else 0
+    trend += 5 if _f(m.get("drawdown_from_peak_pct")) is not None and _f(m.get("drawdown_from_peak_pct")) > -8 else 0
+    trend += 5 if _f(m.get("days_since_peak")) is not None and _f(m.get("days_since_peak")) <= 5 else 0
+    trend += 5 if _f(m.get("ret_since_entry_pct")) is not None and _f(m.get("ret_since_entry_pct")) > 0 else 0
+
+    entry = 0
+    gain = _f(member.get("entry_gain_5d"))
+    amount = _f(member.get("entry_amount"))
+    entry += 10 if gain is not None and gain < float(rules["shadow_entry"]["max_gain_5d_pct"]) else 0
+    entry += 10 if amount is not None and amount / 1e5 <= float(rules["shadow_entry"]["amount_max_yi"]) else 0
+
+    theme_points = 0
+    if _theme_usable(theme, rules):
+        theme_points = {
+            "主线确认": 20, "再聚焦": 20, "低位启动": 12,
+            "在场候选": 12, "高位分歧": 6, "退潮": 0,
+        }.get((theme or {}).get("state"), 6)
+    categories = {e.get("category") for e in events if e.get("kind") == "news"}
+    if categories & {"实质利空", "题材证伪"}:
+        catalyst = 0
+    elif "新催化" in categories:
+        catalyst = 10
+    elif "催化兑现" in categories:
+        catalyst = 7
+    elif "中性" in categories:
+        catalyst = 4
+    else:
+        catalyst = 3
+
+    setup = 6
+    if signals:
+        reviewed = [review_signal_policy(s, m, member, theme, rules) for s in signals]
+        if any(s["type"] == "pullback" and p["shadow_eligible"] for s, p in zip(signals, reviewed)):
+            setup = 20
+        elif any(s["type"] == "pullback" for s in signals):
+            setup = 14
+        elif any(s["type"] == "breakout_near" for s in signals):
+            setup = 10
+        elif any(s["type"] == "breakout" for s in signals):
+            setup = 4
+    if member.get("verdict") in ("预警", "走坏"):
+        setup = 0
+
+    parts = {"trend": trend, "entry": entry, "theme": theme_points,
+             "catalyst": catalyst, "setup": setup}
+    return {"score": sum(parts.values()), "parts": parts}
+
+
+def capacity_rotation_reason(member: dict, m: Optional[dict], bottom_rank_days: int,
+                             has_valid_setup: bool, rules: dict) -> Optional[str]:
+    """Capacity rotation is separate from the existing price-based exits."""
+    if member.get("source") == "manual" or not m:
+        return None
+    cfg = rules["capacity"]
+    age = int(_f(m.get("days_in_pool")) or 0)
+    since_peak = int(_f(m.get("days_since_peak")) or 0)
+    if (age >= int(cfg["rotation_min_age_days"])
+            and since_peak >= int(cfg["rotation_no_new_high_days"])
+            and m.get("above_ma10") is False):
+        return f"容量轮换：入池 {age} 日、{since_peak} 日未创新高且收盘低于 MA10"
+    if (age >= int(cfg["rotation_stale_age_days"]) and not has_valid_setup
+            and bottom_rank_days >= int(cfg["bottom_rank_days"])):
+        return f"容量轮换：入池 {age} 日无有效形态，连续 {bottom_rank_days} 日排名在容量线外"
+    return None

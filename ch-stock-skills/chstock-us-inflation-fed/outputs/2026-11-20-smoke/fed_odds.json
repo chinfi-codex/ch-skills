@@ -1,0 +1,78 @@
+{
+  "schema_version": "us-inflation-fed/fed-odds/1.0",
+  "collected_at": "2026-11-20T08:20:57+00:00",
+  "source": "polymarket",
+  "status": "OK",
+  "errors": [],
+  "meetings": [
+    {
+      "label": "Fed Decision in December?",
+      "event_slug": "fed-decision-in-december-20260729232808632",
+      "source": "polymarket",
+      "hike": 96.45,
+      "hold": 3.25,
+      "cut": 0.3,
+      "raw_probabilities": {
+        "cut": 0.003,
+        "hold": 0.0325,
+        "hike": 0.9640000000000001
+      },
+      "sibling_markets": 5,
+      "normalization_total": 0.9995,
+      "volume24hr": 3527296.18,
+      "end_date": "2026-12-09T23:59:00Z"
+    },
+    {
+      "label": "Fed Decision in January?",
+      "event_slug": "fed-decision-in-january-20260729233815502",
+      "source": "polymarket",
+      "hike": 61.4,
+      "hold": 36.69,
+      "cut": 1.91,
+      "raw_probabilities": {
+        "cut": 0.0195,
+        "hold": 0.375,
+        "hike": 0.6275
+      },
+      "sibling_markets": 5,
+      "normalization_total": 1.022,
+      "volume24hr": 111583.61,
+      "end_date": "2027-01-28T04:59:00Z"
+    },
+    {
+      "label": "Fed Decision in March?",
+      "event_slug": "fed-decision-in-march-2027",
+      "source": "polymarket",
+      "hike": 57.13,
+      "hold": 36.52,
+      "cut": 6.35,
+      "raw_probabilities": {
+        "cut": 0.0635,
+        "hold": 0.365,
+        "hike": 0.5710000000000001
+      },
+      "sibling_markets": 5,
+      "normalization_total": 0.9995,
+      "volume24hr": 10502.89,
+      "end_date": "2027-03-18T03:59:00Z"
+    },
+    {
+      "label": "Fed Decision in April?",
+      "event_slug": "fed-decision-in-april-2027",
+      "source": "polymarket",
+      "hike": 25.69,
+      "hold": 61.68,
+      "cut": 12.63,
+      "raw_probabilities": {
+        "cut": 0.13,
+        "hold": 0.635,
+        "hike": 0.2645
+      },
+      "sibling_markets": 5,
+      "normalization_total": 1.0295,
+      "volume24hr": 807.65,
+      "end_date": "2027-04-28T23:59:00Z"
+    }
+  ],
+  "method": "all priced sibling outcomes within each meeting event; normalized to 100%"
+}

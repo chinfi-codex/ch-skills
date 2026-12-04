@@ -1,6 +1,6 @@
 ---
 name: a-stock-pool-tracker
-description: A 股涨停强势股票池的入池、跟踪、移除与介入提醒。规则入池条件为首板涨停（前一日未涨停）、非一字板、成交额 ≥ 3 亿、换手率 < 15%、10:30 前首次封板、含涨停当天的 5 日累计涨幅 < 30%，也支持手动加股；每日跟踪池内个股走势（相对涨停价/涨停日最低价/均线的位置、回撤、量能）与消息面（公告、互动易、快讯、联网催化），按硬规则把走势走坏的票移出池，并只在"放量突破平台"或"缩量回踩支撑"两种形态出现时给出介入提醒参考，同时挂上 daily-market-sense 的主线生命周期标签。当用户说"扫一下今天的涨停入池""更新/跟踪我的股票池""池子里哪些票走坏了要移除""把 XX 加进池子/移出池子""池里有没有突破或缩量回踩的票""池内股票最近有什么消息""涨停股池日报"时使用。不用于单只股票的基本面深度研究（用 a-stock-analyzer）、全市场盘面复盘与主线判定（用 a-stock-daily-market-sense）、美股观察池（用 chstock-usmarket-report）。脚本只做取数、规则筛选与指标计算；题材归属、走势定性、消息定性和提醒措辞由模型完成。不构成买卖建议。
+description: A 股涨停强势股票池的入池、跟踪、移除与介入提醒。规则入池条件为首板涨停（前一日未涨停）、非一字板、成交额 ≥ 3 亿、换手率 < 15%、10:30 前首次封板、含涨停当天的 5 日累计涨幅 < 30%，也支持手动加股；每日跟踪池内个股走势（相对涨停价/涨停日最低价/均线的位置、回撤、量能）与消息面（公告、互动易、快讯、联网催化），按硬规则把走势走坏的票移出池，正式池 active+watch 硬限制为 30 只，扫描候选经主题标注、容量评分后才激活；介入信号分别保存原始触发、影子门槛与模型最终推荐裁决。并只在"放量突破平台"或"缩量回踩支撑"两种形态出现时给出介入提醒参考，同时挂上 daily-market-sense 的主线生命周期标签。当用户说"扫一下今天的涨停入池""更新/跟踪我的股票池""池子里哪些票走坏了要移除""把 XX 加进池子/移出池子""池里有没有突破或缩量回踩的票""池内股票最近有什么消息""涨停股池日报"时使用。不用于单只股票的基本面深度研究（用 a-stock-analyzer）、全市场盘面复盘与主线判定（用 a-stock-daily-market-sense）、美股观察池（用 chstock-usmarket-report）。脚本只做取数、规则筛选与指标计算；题材归属、走势定性、消息定性和提醒措辞由模型完成。不构成买卖建议。
 ---
 
 # A 股涨停强势股票池
@@ -39,9 +39,19 @@ description: A 股涨停强势股票池的入池、跟踪、移除与介入提�
 - 被移除的票之后再次满足规则，会作为新的一段（新 `entry_date`）重新入池，老记录保留。
 - 手动加股（`pool_cli.py add`）必须写理由。锚点默认取加入当天的收盘价和最低价，可以用 `--anchor-low` 指定自己的防守价。
 
-每只新入池的票，模型要查清楚**为什么涨停**（见第 4 节消息面），然后用 `pool_cli.py annotate` 写入一句话理由和主线归属。主线归属的方法：读 `pool_scan` 输出里的 `theme_context`（daily-market-sense 当天的主线生命周期），按公司主营和这次涨停的催化，把票挂到最贴切的 `theme_id` 上；不属于任何现有主线就只写 `--theme-name`，并在报告里说明这是"池外新题材"。`theme_context.stale=true` 时说明主线数据不是当天的，要在报告里注明日期。
+每只候选股票都要先查清楚**为什么涨停**（见消息面章节），然后用 `pool_cli.py annotate` 写入一句话理由和主线归属。候选只处于 `candidate`，不等于正式入池；只有 `pool_capacity.py --apply` 激活后才进入 active/watch。主线归属的方法：读 `pool_scan` 输出里的 `theme_context`（daily-market-sense 当天的主线生命周期），按公司主营和这次涨停的催化，把票挂到最贴切的 `theme_id` 上；不属于任何现有主线就只写 `--theme-name`，并在报告里说明这是"池外新题材"。`theme_context.stale=true` 时说明主线数据不是当天的，要在报告里注明日期。
 
-### 2. 走势跟踪：四档定性
+### 2. 容量：正式池最多 30 只
+
+`pool_scan` 只产候选，`pool_capacity` 负责激活、轮换与拒绝。`candidate/rejected` 仅作扫描审计，不计入正式池，也不出现在全景表。
+
+- `active + watch ≤30`，单一主题 ≤4；市场情绪 ≥60 时每日最多激活 3 只，其余环境最多 1 只。
+- 满池每天最多替换 1 只，候选评分须比末位高至少 10 分。手动股不自动轮换。
+- 容量分满分 100：趋势 30、入池质量 20、主题与催化 30、形态与风险 20。它是排序工具，不是收益预测。
+- 入池满 5 日、5 日未创新高且收盘低于 MA10 时轮换；满 10 日无形态且连续 3 日在容量线外时也轮换。
+- 5 日涨幅 <18%、成交额 ≤30 亿目前只作影子标签和评分，不改正式入池的 <30% 硬规则。
+
+### 3. 走势跟踪：四档定性
 
 `pool_track.py` 给每只票输出 `metrics`：入池以来涨幅与最高涨幅、距高点回撤、距涨停日最低价和启动价的位置、MA5/10/20 站上与否、连续收在 MA20 下方的天数、量比（对前 5 日均额）、对涨停日的量比、平台高点和横盘天数、是否再次涨停。
 
@@ -51,7 +61,7 @@ description: A 股涨停强势股票池的入池、跟踪、移除与介入提�
 - 主线状态是背景。同样的缩量整理，主线在"主线确认"阶段是蓄势，在"退潮"阶段就要往坏处想。
 - 脚本的 `decision` 是规则结论，模型的四档是解读。二者可能不一致（比如规则仍是 active，但模型判"预警"），这很正常，报告里把理由讲清楚即可，**不要改规则结论**。
 
-### 3. 移除：两段式
+### 4. 移除：两段式
 
 规则（`pool_rules.yaml → exit`）：
 
@@ -60,7 +70,7 @@ description: A 股涨停强势股票池的入池、跟踪、移除与介入提�
 - **手动股不自动移除**：命中任何移除条件只进预警，并打上 `suggest_remove`，报告里写"建议移除"，由用户决定。
 - **实质利空由模型认定**：立案调查、重大减持、业绩爆雷、核心题材被公司正式否认等，模型确认后执行 `pool_cli.py remove --reason "..."`，理由里写清证据来源。
 
-### 4. 消息面：分层取数，按需深挖
+### 5. 消息面：分层取数，按需深挖
 
 不是每只票每天都查全部来源。`pool_track` 输出的 `deep_news_targets` 列出今天需要深挖的票（新入池、再涨停、出现介入信号、状态变化或预警、单日涨跌超过 7%）。另外每周五对全池做一次全量扫描。
 
@@ -73,7 +83,7 @@ description: A 股涨停强势股票池的入池、跟踪、移除与介入提�
 
 每条有价值的消息，模型都要归入**催化兑现 / 新催化 / 题材证伪 / 实质利空 / 中性**之一，用 `pool_cli.py event` 记入台账，附来源和链接。分类口径和利空认定见 `references/news_triage.md`。查不到消息就写"未检索到明确消息"，不要编。
 
-### 5. 介入提醒：只认两种形态
+### 6. 介入提醒：只认两种形态
 
 规则（`pool_rules.yaml → signal`），只对当天仍为 active 的票计算：
 
@@ -83,17 +93,21 @@ description: A 股涨停强势股票池的入池、跟踪、移除与介入提�
 
 脚本只给命中事实、触发价和失效价。模型要结合主线状态、消息面和走势四档，判断这个信号的**质量**，并把提醒写成人话。如何评估质量、哪些情况要降级或不提，读 `references/entry_signals.md`。提醒永远是"参考"：写清楚触发了什么、哪里失效、有什么风险，不写"建议买入"。
 
+当前放量突破只保留影子观察，不能正式推荐；缩量回踩的“MA20 上方 + 距失效价 ≤5%”也是影子质量层。每条原始信号自动落 `pool_signal`，模型必须逐条执行 `pool_cli.py review-signal`，保存高/中/低/待确认、recommended/watch/rejected 和理由。主题缺失或滞后超过 1 个交易日不能评高质量；同日重跑不得覆盖既有最终裁决。
+
 ## 工作流程
 
 每日盘后按顺序执行：
 
-1. **入池扫描**：`python scripts/pool_scan.py --output reports/<date>/scan.json`。看 `degraded`、`added`、`near_miss`。
-2. **补入池理由**：对 `added` 里每只票查涨停原因（公告、快讯、联网），用 `pool_cli.py annotate <code> --reason ... --theme-id ...` 写入。
-3. **每日跟踪**：`python scripts/pool_track.py --output reports/<date>/track.json`。规则状态转移在这一步自动落库；只想看结果不改状态时加 `--dry-run`。
-4. **消息面**：全池查公告和快讯；对 `deep_news_targets` 查互动易和联网。有价值的消息用 `pool_cli.py event` 记录；认定实质利空的用 `pool_cli.py remove`。
-5. **定性回写**：逐只给出四档定性，`pool_cli.py verdict <code> --verdict 分歧 --note "..."`。
-6. **写日报**：按输出规范写，保存到 `reports/<date>/pool_report.md`。不要生成目录、历史记录或独立的数据说明；必要的取数与口径提示内联到对应章节。
-7. **渲染 HTML**：`python scripts/render_report_html.py --input reports/<date>/pool_report.md --strict`。默认读取同目录 `track.json`，用 shared 模板生成 `pool_report.html`，并在“池内全景”表后为每只池内股票插入 200 日 K 线。
+1. **候选扫描**：`python scripts/pool_scan.py --output reports/<date>/scan.json`。看 `degraded`、`candidates`、`near_miss`；`added` 只是兼容别名。
+2. **补候选理由**：对 `candidates` 里每只票查涨停原因（公告、快讯、联网），用 `pool_cli.py annotate <code> --reason ... --theme-id ...` 写入。
+3. **既有成员跟踪**：`python scripts/pool_track.py --output reports/<date>/track.json`，落既有 active/watch 的规则状态转移。
+4. **消息面与定性**：全池查公告和快讯，候选沿用扫描时的涨停原因取证；有价值的消息用 `pool_cli.py event` 记录，实质利空用 `pool_cli.py remove`。逐只 active/watch 回写四档 `verdict`。
+5. **容量裁决**：先 `python scripts/pool_capacity.py --date <date>` 预览，再 `--apply --output reports/<date>/capacity.json`。激活、拒绝、替换和轮换必须可分辩。
+6. **最终跟踪**：容量后重跑 `pool_track.py --output reports/<date>/track.json`，让运行证据只含最终 active/watch。
+7. **信号裁决**：逐条 `pool_cli.py review-signal`，再 `python scripts/pool_review.py --date <date> --strict --output reports/<date>/signal_review.json`。有 pending/unrecorded 或非法高质量时不得出报。
+8. **写日报**：按输出规范写，保存到 `reports/<date>/pool_report.md`。新入池只取 `capacity.activated`；介入提醒只取最终 review 为 recommended 的信号，watch 可写观察但不得混成正式推荐。
+9. **渲染 HTML**：`python scripts/render_report_html.py --input reports/<date>/pool_report.md --strict`。默认读取同目录 `track.json`，用 shared 模板生成 `pool_report.html`，并在“池内全景”表后为每只池内股票插入 200 日 K 线。
 
 用户只问某一件事时（例如"把 XX 加进池子""池里有没有回踩的票"），只做对应的步骤，不必出整份日报。
 
@@ -105,6 +119,16 @@ python scripts/pool_scan.py [--date 2026-10-23] [--dry-run] [--output reports/20
 
 # 每日跟踪
 python scripts/pool_track.py [--date 2026-10-23] [--codes 600001.SH,300001.SZ] [--dry-run] [--output ...]
+
+# 容量裁决（默认 dry-run，--apply 才改状态）
+python scripts/pool_capacity.py --date 2026-10-23 [--apply] [--output .../capacity.json]
+
+# 信号最终裁决与完整性检查
+python scripts/pool_cli.py review-signal 600001 --date 2026-10-23 --type pullback --quality 中 --status watch --reason "..."
+python scripts/pool_review.py --date 2026-10-23 --strict --output .../signal_review.json
+
+# 独立回测：raw / recommended / shadow；不在每日 cron 中自动改规则
+python scripts/pool_backtest.py --asof 2026-10-23 --scope raw [--type pullback] [--output ...]
 
 # HTML 日报（默认读取 Markdown 同目录 track.json，默认使用 shared default 主题）
 python scripts/render_report_html.py --input reports/2026-10-23/pool_report.md [--track reports/2026-10-23/track.json] [--output ...] [--strict]
@@ -128,12 +152,15 @@ python scripts/web_search.py "公司名 涨停 原因" --max-results 8 --days 3
 
 `web_search.py` 默认走 DeepSeek 搜索 API（单次 query ≤128 字符，超长请拆词）；`--days` 只是提示，DeepSeek 无时间窗参数，需要海外源时用 `--engine tavily`，需要官方中文站内时用 `--engine yuanbao --include-domains ...`，需要交叉验证时用 `--engine all`。
 
-环境：`TUSHARE_TOKEN`（必需）、`ALPHA_PG_URL`（股票池状态库，见仓库 `shared/data/POSTGRESQL.md`）、`DEEPSEEK_API_KEY`（联网检索，默认）、`TAVILY_API_KEY`（备选）。数据表 `pool_member` / `pool_daily` / `pool_event` 首次运行时自动建表。日线优先读本地 `stock_daily` + `stock_adj_factor`，缺最新一天时走 Tushare。
+环境：`TUSHARE_TOKEN`（必需）、`ALPHA_PG_URL`（股票池状态库，见仓库 `shared/data/POSTGRESQL.md`）、`DEEPSEEK_API_KEY`（联网检索，默认）、`TAVILY_API_KEY`（备选）。数据表 `pool_member` / `pool_daily` / `pool_event` / `pool_signal` 首次运行时自动建表；旧库由 `pool_migrate.py` 补齐字段、入池事实和历史原始信号。日线优先读本地 `stock_daily` + `stock_adj_factor`，缺最新一天时走 Tushare。
 
 关键输出字段：
 
-- `pool_scan`：`added[]`（含首次封板时间、成交额、换手率、`gain_5d_pct`）、`already_in_pool[]`、`near_miss[]`（只差一条规则的涨停票）、`reject_counts`、`theme_context`、`degraded`
-- `pool_track`：`members[].metrics / exit_hits / decision / signals / theme_state / recent_events`，以及 `members[].entry_date / kline_days_requested / kline_records / kline_history_error`（截至当日的最近 200 根交易日前复权 OHLC 与成交额；初始窗口不足时向前补取，仍不足 200 根则保留实际数量）和汇总的 `transitions[]`、`signals[]`、`deep_news_targets[]`、`suspended[]`、`errors[]`
+- `pool_scan`：`candidates[]`（含首次封板时间、成交额、换手率、`gain_5d_pct` 与影子标签）、`already_in_pool[]`、`near_miss[]`、`reject_counts`、`theme_context`、`degraded`；`added[]` 是候选的兼容别名，不代表正式入池
+- `pool_track`：`members[].metrics / exit_hits / decision / signals / signal_policies / theme_state / recent_events`；主题状态含 `asof/stale_days/usable`，并输出 `transitions[]`、`signals[]`、`deep_news_targets[]`、`suspended[]`、`errors[]`
+- `pool_capacity`：`activated[] / rejected[] / rotated[] / kept[]`、逐项评分与排名、配额、前后 active/watch 数量
+- `pool_review`：原始信号、`formal_eligible/shadow_eligible`、质量、最终推荐状态、理由、主题日期与完整性错误
+- `pool_backtest`：成熟与未成熟样本、按类型/支撑分组的三日收益、次日开盘收益、MFE/MAE、中证1000超额和每类 20 个独立成熟 episode 的晋级门禁
 
 ## 输出规范
 
@@ -142,8 +169,8 @@ python scripts/web_search.py "公司名 涨停 原因" --max-results 8 --days 3
 日报结构见 `references/report_template.md`，纲要如下：
 
 1. **一句话结论**：今天池子整体是进攻还是退守，最值得盯的一两只票。
-2. **介入提醒**：先写这一节，因为它最需要行动。每条说清形态、触发价、失效价、主线背景，以及模型对信号质量的判断。没有信号就写一句"今日无突破或缩量回踩信号"。
-3. **今日新入池**：逐只写涨停原因和主线归属。
+2. **介入提醒**：只把 `recommendation_status=recommended` 写成正式介入提醒，按质量排序。`watch` 单独标成观察，突破影子信号不得混入；每条说清形态、触发价、失效价、主线背景和裁决理由。
+3. **今日新入池**：只写 `capacity.activated`；候选被拒绝不等于入池后移除。
 4. **移除与预警**：逐只写触发了哪条规则，手动股写"建议移除"。
 5. **池内全景表**：代码、名称、入池天数、入池以来涨幅、距高点回撤、四档定性、主线状态。HTML 在表后展示每只池内股票的 200 日 K 线，桌面端一行四列；入池日在窗口内时用竖虚线和日期标签精确标出，早于窗口或无对应交易日时在卡片注明，不挪到邻近交易日。
 6. **消息面**：只写有增量的消息，按票归类，标出分类和来源。
@@ -171,6 +198,10 @@ python scripts/pool_cli.py annotate 603xxx.SH --reason "..." --theme-id TH-机�
 python scripts/pool_track.py --output reports/2026-10-23/track.json
 python ../chstock-cninfo-announcement/scripts/cninfo_announcement_search.py --tabtype fulltext --date 2026-10-21~2026-10-23 --stock 603xxx
 python scripts/pool_cli.py verdict 300xxx.SZ --verdict 分歧 --note "缩量回踩涨停价"
+python scripts/pool_capacity.py --date 2026-10-23 --apply --output reports/2026-10-23/capacity.json
+python scripts/pool_track.py --date 2026-10-23 --output reports/2026-10-23/track.json
+python scripts/pool_cli.py review-signal 300xxx.SZ --date 2026-10-23 --type pullback --quality 中 --status recommended --reason "..."
+python scripts/pool_review.py --date 2026-10-23 --strict --output reports/2026-10-23/signal_review.json
 python scripts/render_report_html.py --input reports/2026-10-23/pool_report.md --strict
 ```
 

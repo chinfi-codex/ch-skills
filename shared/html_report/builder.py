@@ -39,6 +39,7 @@ from .attestation import (
 )
 from .chart_hook import ChartHook
 from .chartkit import chartkit_js
+from .component_assets import component_css, component_runtime_js
 from .contract import SECTION_RUNTIME_JS, MatchedSection, SectionContract
 from .figures import StaticFigure, collect_css, insert_figures
 from .markdown_engine import render_markdown
@@ -165,6 +166,10 @@ class HtmlReportBuilder:
         self._ui_decorations: List[str] = []
         self._decoration_css: List[str] = []
         self._expectations: List[HookExpectation] = []
+        self._components: List[Dict[str, object]] = []
+        self._component_decorations: List[Dict[str, object]] = []
+        self._component_compositions: List[Dict[str, str]] = []
+        self._render_plan_fingerprints: List[str] = []
         self._sections: Dict[str, MatchedSection] = {}
 
     def add_chart_hook(
@@ -202,9 +207,50 @@ class HtmlReportBuilder:
         """Splice a pre-rendered figure into the body at build time.
 
         Unlike :meth:`add_chart_hook`, the markup lands in the file itself, so
-        the chart still shows in viewers that block inline scripts.
+        the figure still shows in viewers that block inline scripts.
         """
+        if figure.component_id and any(
+            item["id"] == figure.component_id for item in self._components + self._component_decorations
+        ):
+            raise ValueError(f"duplicate component id {figure.component_id!r}")
         self._figures.append(figure)
+        if figure.component_id:
+            self._components.append({
+                "id": figure.component_id,
+                "type": figure.component_type,
+                "section": figure.section_key,
+                "placement": figure.placement,
+                "legacy_titles": list(figure.anchor),
+                "kind": "figure",
+                "count": "one",
+                "required": True,
+            })
+
+    def add_component_decoration(self, decoration: object, *, component_id: str,
+                                 component_type: str, section: str,
+                                 required: bool = False, count: str = "one",
+                                 legacy_titles: Sequence[str] = ()) -> None:
+        """Register a Markdown decoration for runtime presence verification."""
+        if any(item["id"] == component_id for item in self._component_decorations + self._components):
+            raise ValueError(f"duplicate component id {component_id!r}")
+        self.add_decoration(decoration)
+        self._component_decorations.append({
+            "id": component_id,
+            "type": component_type,
+            "section": section,
+            "kind": "decoration",
+            "required": required,
+            "count": count,
+            "legacy_titles": list(legacy_titles),
+        })
+
+    def add_render_plan(self, plan: object) -> Dict[str, object]:
+        """Validate and compile a declarative component plan."""
+        fingerprint = plan.canonical_json()
+        result = plan.apply(self)
+        self._render_plan_fingerprints.append(fingerprint)
+        self._component_compositions.extend(result.get("composed") or [])
+        return result
 
     def add_ui_decoration(self, js: str) -> None:
         """Append a skill-specific UI decoration IIFE that runs after the
@@ -253,6 +299,21 @@ class HtmlReportBuilder:
             body_html = insert_figures(body_html, self._figures)
         chart_envelope = {hook.name: hook.payload for hook in self._hooks}
         chart_json = safe_json_for_script(chart_envelope)
+        component_manifest_block = ""
+        component_runtime_block = ""
+        if self._components or self._component_decorations or self._component_compositions:
+            component_manifest = {
+                "plan_version": "html-report-components/1",
+                "build_id": self._build_fingerprint(markdown_text),
+                "components": self._components + self._component_decorations,
+                "composed": self._component_compositions,
+            }
+            component_manifest_block = (
+                '<script id="component-manifest" type="application/json">'
+                + safe_json_for_script(component_manifest)
+                + "</script>\n"
+            )
+            component_runtime_block = f"<script>\n{component_runtime_js()}\n</script>\n"
         hook_scripts = "\n".join(self._hook_script(hook) for hook in self._hooks)
         ui_extras = "\n".join(
             f"<script>\n{self._guarded(js, f'decoration#{idx}')}\n</script>"
@@ -284,6 +345,7 @@ class HtmlReportBuilder:
   <style>
 {self._theme_css}
 {self.extra_css}
+{component_css() if self._components or self._component_decorations else ""}
 {chr(10).join(self._decoration_css + collect_css(self._figures))}
   </style>
   {self.extra_head}
@@ -295,11 +357,11 @@ class HtmlReportBuilder:
     </section>
   </main>
   <script id="chart-data" type="application/json">{chart_json}</script>
-  {manifest_block}{runtime_block}<script>
+  {component_manifest_block}{manifest_block}{runtime_block}<script>
 {_BASE_UI_JS}  </script>
 {chartkit_block}{ui_extras}
 {hook_scripts}
-{finalize_block}</body>
+{component_runtime_block}{finalize_block}</body>
 </html>
 """
         if validate:
@@ -316,7 +378,12 @@ class HtmlReportBuilder:
         return dict(self._sections)
 
     def _build_fingerprint(self, markdown_text: str) -> str:
-        digest = hashlib.sha256(markdown_text.encode("utf-8")).hexdigest()[:8]
+        figure_content = "\n".join(
+            figure.block_html() + figure.css for figure in self._figures
+        )
+        hook_content = safe_json_for_script({hook.name: hook.payload for hook in self._hooks})
+        content = "\n".join((markdown_text, self.theme, figure_content, hook_content, *self._render_plan_fingerprints))
+        digest = hashlib.sha256(content.encode("utf-8")).hexdigest()[:8]
         return f"{self.build_id}-{digest}"
 
     def _hook_script(self, hook: ChartHook) -> str:

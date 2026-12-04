@@ -1,0 +1,1424 @@
+{
+  "schema_version": "us-inflation-fed/evidence/2.0",
+  "meta": {
+    "report_date": "2026-11-20",
+    "history_window": "2025-11/2026-10",
+    "cpi_actual_through": "2026-10",
+    "pce_actual_through": "2026-09",
+    "collected_at": "2026-11-20T08:29:13+00:00",
+    "nowcast_as_of": "2026-11-20T08:19:21+00:00",
+    "market_as_of": "2026-11-20T08:20:57+00:00",
+    "speeches_as_of": "2026-11-20T08:32:25+00:00"
+  },
+  "freshness": {
+    "cpi_release_status": "complete",
+    "degraded": true,
+    "source_health": {
+      "bls": {
+        "status": "OK",
+        "errors": [],
+        "messages": [],
+        "latest_critical_month": "2026-10"
+      },
+      "fred": {
+        "status": "ERROR",
+        "errors": [
+          "CPIAUCNS: request failed for https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS&cosd=2023-01-01: urllib: The read operation timed out; curl: Command '['curl', '-sS', '--fail', '--max-time', '45', '-A', 'us-inflation-fed/1.0 (public macro research)', 'https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS&cosd=2023-01-01']' returned non-zero exit status 92.; urllib: The read operation timed out; curl: Command '['curl', '-sS', '--fail', '--max-time', '45', '-A', 'us-inflation-fed/1.0 (public macro research)', 'https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS&cosd=2023-01-01']' returned non-zero exit status 92.",
+          "CPIAUCSL: skipped after FRED transport failure",
+          "CPILFENS: skipped after FRED transport failure",
+          "CPILFESL: skipped after FRED transport failure",
+          "PCEPI: skipped after FRED transport failure",
+          "PCEPILFE: skipped after FRED transport failure"
+        ],
+        "fetched": [],
+        "latest_critical_month": null
+      },
+      "cache": {
+        "used": true,
+        "series": [
+          "pce:headline",
+          "pce:core"
+        ],
+        "previous_latest_month": "2026-10",
+        "derived_yearago_bases": true
+      }
+    },
+    "dropped_nowcast_metrics": [],
+    "stale_analysis_blocked": true
+  },
+  "monthly": [
+    {
+      "month": "2025-11",
+      "label": "11月",
+      "headline_mom": null,
+      "headline_yoy": 2.735,
+      "core_mom": null,
+      "core_yoy": 2.633,
+      "energy_mom": null,
+      "energy_yoy": 4.241,
+      "shelter_mom": null,
+      "shelter_yoy": 3.038
+    },
+    {
+      "month": "2025-12",
+      "label": "12月",
+      "headline_mom": 0.298,
+      "headline_yoy": 2.677,
+      "core_mom": 0.233,
+      "core_yoy": 2.639,
+      "energy_mom": 0.343,
+      "energy_yoy": 2.302,
+      "shelter_mom": 0.383,
+      "shelter_yoy": 3.166
+    },
+    {
+      "month": "2026-01",
+      "label": "1月",
+      "headline_mom": 0.171,
+      "headline_yoy": 2.386,
+      "core_mom": 0.295,
+      "core_yoy": 2.504,
+      "energy_mom": -1.466,
+      "energy_yoy": -0.138,
+      "shelter_mom": 0.22,
+      "shelter_yoy": 3.024
+    },
+    {
+      "month": "2026-02",
+      "label": "2月",
+      "headline_mom": 0.267,
+      "headline_yoy": 2.414,
+      "core_mom": 0.216,
+      "core_yoy": 2.457,
+      "energy_mom": 0.635,
+      "energy_yoy": 0.476,
+      "shelter_mom": 0.232,
+      "shelter_yoy": 2.957
+    },
+    {
+      "month": "2026-03",
+      "label": "3月",
+      "headline_mom": 0.865,
+      "headline_yoy": 3.256,
+      "core_mom": 0.196,
+      "core_yoy": 2.595,
+      "energy_mom": 10.873,
+      "energy_yoy": 12.529,
+      "shelter_mom": 0.266,
+      "shelter_yoy": 3.024
+    },
+    {
+      "month": "2026-04",
+      "label": "4月",
+      "headline_mom": 0.64,
+      "headline_yoy": 3.811,
+      "core_mom": 0.376,
+      "core_yoy": 2.75,
+      "energy_mom": 3.808,
+      "energy_yoy": 17.871,
+      "shelter_mom": 0.607,
+      "shelter_yoy": 3.304
+    },
+    {
+      "month": "2026-05",
+      "label": "5月",
+      "headline_mom": 0.473,
+      "headline_yoy": 4.249,
+      "core_mom": 0.208,
+      "core_yoy": 2.851,
+      "energy_mom": 3.884,
+      "energy_yoy": 23.544,
+      "shelter_mom": 0.318,
+      "shelter_yoy": 3.373
+    },
+    {
+      "month": "2026-06",
+      "label": "6月",
+      "headline_mom": -0.422,
+      "headline_yoy": 3.531,
+      "core_mom": -0.017,
+      "core_yoy": 2.594,
+      "energy_mom": -5.714,
+      "energy_yoy": 15.702,
+      "shelter_mom": 0.118,
+      "shelter_yoy": 3.275
+    },
+    {
+      "month": "2026-07",
+      "label": "7月",
+      "headline_mom": 0.074,
+      "headline_yoy": 3.365,
+      "core_mom": 0.215,
+      "core_yoy": 2.478,
+      "energy_mom": -1.484,
+      "energy_yoy": 14.734,
+      "shelter_mom": 0.139,
+      "shelter_yoy": 3.176
+    },
+    {
+      "month": "2026-08",
+      "label": "8月",
+      "headline_mom": 0.396,
+      "headline_yoy": 3.397,
+      "core_mom": 0.29,
+      "core_yoy": 2.446,
+      "energy_mom": 2.097,
+      "energy_yoy": 16.277,
+      "shelter_mom": 0.264,
+      "shelter_yoy": 3.041
+    },
+    {
+      "month": "2026-09",
+      "label": "9月",
+      "headline_mom": 0.649,
+      "headline_yoy": 3.738,
+      "core_mom": 0.335,
+      "core_yoy": 2.564,
+      "energy_mom": 5.196,
+      "energy_yoy": 20.446,
+      "shelter_mom": 0.391,
+      "shelter_yoy": 3.224
+    },
+    {
+      "month": "2026-10",
+      "label": "10月",
+      "headline_mom": 0.35,
+      "headline_yoy": null,
+      "core_mom": 0.296,
+      "core_yoy": null,
+      "energy_mom": 0.699,
+      "energy_yoy": null,
+      "shelter_mom": 0.305,
+      "shelter_yoy": null
+    }
+  ],
+  "components": {
+    "headline": {
+      "label": "总体 CPI",
+      "group": "headline",
+      "month": "2026-10",
+      "latest_mom": 0.35,
+      "previous_mom": 0.649,
+      "ann3": 5.723,
+      "ann6": 3.073,
+      "ann12": null,
+      "source": "bls"
+    },
+    "core": {
+      "label": "核心 CPI",
+      "group": "core",
+      "month": "2026-10",
+      "latest_mom": 0.296,
+      "previous_mom": 0.335,
+      "ann3": 3.746,
+      "ann6": 2.687,
+      "ann12": null,
+      "source": "bls"
+    },
+    "energy": {
+      "label": "能源",
+      "group": "energy",
+      "month": "2026-10",
+      "latest_mom": 0.699,
+      "previous_mom": 5.196,
+      "ann3": 36.819,
+      "ann6": 8.914,
+      "ann12": null,
+      "source": "bls"
+    },
+    "shelter": {
+      "label": "住房",
+      "group": "core",
+      "month": "2026-10",
+      "latest_mom": 0.305,
+      "previous_mom": 0.391,
+      "ann3": 3.905,
+      "ann6": 3.109,
+      "ann12": null,
+      "source": "bls"
+    },
+    "food": {
+      "label": "食品",
+      "group": "food",
+      "month": "2026-10",
+      "latest_mom": 0.473,
+      "previous_mom": 0.048,
+      "ann3": 2.601,
+      "ann6": 2.185,
+      "ann12": null,
+      "source": "bls"
+    },
+    "food_home": {
+      "label": "家用食品",
+      "group": "food",
+      "month": "2026-10",
+      "latest_mom": 0.443,
+      "previous_mom": -0.07,
+      "ann3": 1.653,
+      "ann6": 1.19,
+      "ann12": null,
+      "source": "bls"
+    },
+    "food_away": {
+      "label": "外出就餐",
+      "group": "food",
+      "month": "2026-10",
+      "latest_mom": 0.518,
+      "previous_mom": 0.23,
+      "ann3": 4.084,
+      "ann6": 3.746,
+      "ann12": null,
+      "source": "bls"
+    },
+    "energy_commodities": {
+      "label": "能源商品",
+      "group": "energy",
+      "month": "2026-10",
+      "latest_mom": 0.809,
+      "previous_mom": 9.318,
+      "ann3": 74.149,
+      "ann6": 16.026,
+      "ann12": null,
+      "source": "bls"
+    },
+    "gasoline": {
+      "label": "汽油",
+      "group": "energy",
+      "month": "2026-10",
+      "latest_mom": 1.038,
+      "previous_mom": 9.094,
+      "ann3": 72.027,
+      "ann6": 15.683,
+      "ann12": 37.358,
+      "source": "bls"
+    },
+    "electricity": {
+      "label": "电力",
+      "group": "energy",
+      "month": "2026-10",
+      "latest_mom": 0.944,
+      "previous_mom": 0.247,
+      "ann3": 3.969,
+      "ann6": 1.38,
+      "ann12": null,
+      "source": "bls"
+    },
+    "utility_gas": {
+      "label": "管道燃气",
+      "group": "energy",
+      "month": "2026-10",
+      "latest_mom": -0.76,
+      "previous_mom": -0.321,
+      "ann3": -8.548,
+      "ann6": -3.21,
+      "ann12": null,
+      "source": "bls"
+    },
+    "commodities": {
+      "label": "商品",
+      "group": "headline",
+      "month": "2026-10",
+      "latest_mom": 0.352,
+      "previous_mom": 1.174,
+      "ann3": 8.626,
+      "ann6": 3.1,
+      "ann12": null,
+      "source": "bls"
+    },
+    "services": {
+      "label": "服务",
+      "group": "headline",
+      "month": "2026-10",
+      "latest_mom": 0.351,
+      "previous_mom": 0.356,
+      "ann3": 4.053,
+      "ann6": 3.075,
+      "ann12": null,
+      "source": "bls"
+    },
+    "services_less_energy": {
+      "label": "服务剔除能源",
+      "group": "core",
+      "month": "2026-10",
+      "latest_mom": 0.34,
+      "previous_mom": 0.369,
+      "ann3": 4.222,
+      "ann6": 3.227,
+      "ann12": null,
+      "source": "bls"
+    },
+    "core_goods": {
+      "label": "核心商品",
+      "group": "core",
+      "month": "2026-10",
+      "latest_mom": 0.16,
+      "previous_mom": 0.251,
+      "ann3": 2.088,
+      "ann6": 1.033,
+      "ann12": null,
+      "source": "bls"
+    },
+    "services_ex_rent": {
+      "label": "服务剔除租金",
+      "group": "core",
+      "month": "2026-10",
+      "latest_mom": 0.451,
+      "previous_mom": 0.305,
+      "ann3": 4.328,
+      "ann6": 3.297,
+      "ann12": null,
+      "source": "bls"
+    },
+    "rent": {
+      "label": "主要住宅租金",
+      "group": "core_breadth",
+      "month": "2026-10",
+      "latest_mom": 0.202,
+      "previous_mom": 0.247,
+      "ann3": 2.516,
+      "ann6": 2.814,
+      "ann12": null,
+      "source": "bls"
+    },
+    "oer": {
+      "label": "房东等价租金",
+      "group": "core_breadth",
+      "month": "2026-10",
+      "latest_mom": 0.313,
+      "previous_mom": 0.342,
+      "ann3": 3.432,
+      "ann6": 3.326,
+      "ann12": null,
+      "source": "bls"
+    },
+    "lodging": {
+      "label": "外出住宿",
+      "group": "core_breadth",
+      "month": "2026-10",
+      "latest_mom": 0.644,
+      "previous_mom": 2.035,
+      "ann3": 22.073,
+      "ann6": 0.52,
+      "ann12": null,
+      "source": "bls"
+    },
+    "new_vehicles": {
+      "label": "新车",
+      "group": "core_breadth",
+      "month": "2026-10",
+      "latest_mom": 0.172,
+      "previous_mom": 0.199,
+      "ann3": 2.515,
+      "ann6": 0.839,
+      "ann12": 0.736,
+      "source": "bls"
+    },
+    "used_cars": {
+      "label": "二手车",
+      "group": "core_breadth",
+      "month": "2026-10",
+      "latest_mom": -1.224,
+      "previous_mom": 0.669,
+      "ann3": -0.796,
+      "ann6": 0.138,
+      "ann12": -3.313,
+      "source": "bls"
+    },
+    "airfare": {
+      "label": "机票",
+      "group": "core_breadth",
+      "month": "2026-10",
+      "latest_mom": 0.406,
+      "previous_mom": 1.159,
+      "ann3": 18.311,
+      "ann6": 20.357,
+      "ann12": null,
+      "source": "bls"
+    },
+    "transport": {
+      "label": "交通服务",
+      "group": "core",
+      "month": "2026-10",
+      "latest_mom": 0.839,
+      "previous_mom": 0.585,
+      "ann3": 7.775,
+      "ann6": 2.482,
+      "ann12": null,
+      "source": "bls"
+    },
+    "medical": {
+      "label": "医疗服务",
+      "group": "core_breadth",
+      "month": "2026-10",
+      "latest_mom": 0.302,
+      "previous_mom": 0.284,
+      "ann3": 1.354,
+      "ann6": 2.622,
+      "ann12": null,
+      "source": "bls"
+    },
+    "maintenance": {
+      "label": "汽车维修",
+      "group": "core_breadth",
+      "month": "2026-10",
+      "latest_mom": 0.618,
+      "previous_mom": 0.721,
+      "ann3": 10.098,
+      "ann6": 10.308,
+      "ann12": null,
+      "source": "bls"
+    }
+  },
+  "headline_core_momentum": {
+    "headline": {
+      "ann3": 5.723,
+      "ann6": 3.073,
+      "ann12": null
+    },
+    "core": {
+      "ann3": 3.746,
+      "ann6": 2.687,
+      "ann12": null
+    }
+  },
+  "breadth": {
+    "decelerating": 7,
+    "total": 8
+  },
+  "pce_history": [
+    {
+      "month": "2025-11",
+      "label": "11月",
+      "status": "actual",
+      "headline_index": 128.045,
+      "core_index": 127.363,
+      "headline_mom": 0.2,
+      "core_mom": 0.156,
+      "headline_yoy": 2.71,
+      "core_yoy": 2.721
+    },
+    {
+      "month": "2025-12",
+      "label": "12月",
+      "status": "actual",
+      "headline_index": 128.455,
+      "core_index": 127.765,
+      "headline_mom": 0.32,
+      "core_mom": 0.316,
+      "headline_yoy": 2.777,
+      "core_yoy": 2.872
+    },
+    {
+      "month": "2026-01",
+      "label": "1月",
+      "status": "actual",
+      "headline_index": 128.845,
+      "core_index": 128.27,
+      "headline_mom": 0.304,
+      "core_mom": 0.395,
+      "headline_yoy": 2.728,
+      "core_yoy": 2.938
+    },
+    {
+      "month": "2026-02",
+      "label": "2月",
+      "status": "actual",
+      "headline_index": 129.293,
+      "core_index": 128.701,
+      "headline_mom": 0.348,
+      "core_mom": 0.336,
+      "headline_yoy": 2.801,
+      "core_yoy": 2.959
+    },
+    {
+      "month": "2026-03",
+      "label": "3月",
+      "status": "actual",
+      "headline_index": 130.105,
+      "core_index": 129.03,
+      "headline_mom": 0.628,
+      "core_mom": 0.256,
+      "headline_yoy": 3.365,
+      "core_yoy": 3.105
+    },
+    {
+      "month": "2026-04",
+      "label": "4月",
+      "status": "actual",
+      "headline_index": 130.672,
+      "core_index": 129.395,
+      "headline_mom": 0.436,
+      "core_mom": 0.283,
+      "headline_yoy": 3.574,
+      "core_yoy": 3.084
+    },
+    {
+      "month": "2026-05",
+      "label": "5月",
+      "status": "actual",
+      "headline_index": 131.241,
+      "core_index": 129.796,
+      "headline_mom": 0.435,
+      "core_mom": 0.31,
+      "headline_yoy": 3.823,
+      "core_yoy": 3.162
+    },
+    {
+      "month": "2026-06",
+      "label": "6月",
+      "status": "actual",
+      "headline_index": 131.106,
+      "core_index": 129.969,
+      "headline_mom": -0.103,
+      "core_mom": 0.133,
+      "headline_yoy": 3.453,
+      "core_yoy": 3.041
+    },
+    {
+      "month": "2026-07",
+      "label": "7月",
+      "status": "actual",
+      "headline_index": 131.187,
+      "core_index": 130.148,
+      "headline_mom": 0.062,
+      "core_mom": 0.138,
+      "headline_yoy": 3.373,
+      "core_yoy": 2.995
+    },
+    {
+      "month": "2026-08",
+      "label": "8月",
+      "status": "actual",
+      "headline_index": 131.611,
+      "core_index": 130.489,
+      "headline_mom": 0.323,
+      "core_mom": 0.262,
+      "headline_yoy": 3.444,
+      "core_yoy": 3.034
+    },
+    {
+      "month": "2026-09",
+      "label": "9月",
+      "status": "actual",
+      "headline_index": 132.257,
+      "core_index": 130.902,
+      "headline_mom": 0.491,
+      "core_mom": 0.317,
+      "headline_yoy": 3.649,
+      "core_yoy": 3.121
+    },
+    {
+      "month": "2026-10",
+      "label": "10月*",
+      "status": "nowcast",
+      "scenario": "baseline",
+      "headline_mom": 0.31,
+      "core_mom": 0.27,
+      "headline_index": 132.66699670000003,
+      "core_index": 131.25543539999998,
+      "headline_yoy": 3.81,
+      "core_yoy": 3.21
+    },
+    {
+      "month": "2026-11",
+      "label": "11月*",
+      "status": "nowcast",
+      "scenario": "baseline",
+      "headline_mom": 0.17,
+      "core_mom": 0.26,
+      "headline_index": 132.89253059439002,
+      "core_index": 131.59669953203996,
+      "headline_yoy": 3.78,
+      "core_yoy": 3.32
+    },
+    {
+      "month": "2026-12",
+      "label": "12月F",
+      "status": "model_scenario",
+      "scenario": "baseline",
+      "headline_mom": 0.16,
+      "core_mom": 0.24,
+      "headline_index": 133.10515864334104,
+      "core_index": 131.91253161091686,
+      "headline_yoy": 3.62,
+      "core_yoy": 3.246
+    },
+    {
+      "month": "2027-01",
+      "label": "1月F",
+      "status": "model_scenario",
+      "scenario": "baseline",
+      "headline_mom": 0.18,
+      "core_mom": 0.22,
+      "headline_index": 133.34474792889907,
+      "core_index": 132.20273918046087,
+      "headline_yoy": 3.492,
+      "core_yoy": 3.066
+    }
+  ],
+  "pce_target": {
+    "target": 2.0,
+    "target_compatible_mom": 0.1652,
+    "actual_core_momentum": {
+      "ann3": 2.903,
+      "ann6": 2.923,
+      "ann12": 3.121
+    }
+  },
+  "pce_forecast": {
+    "rows": [
+      {
+        "x": "10月*",
+        "series": "PCE",
+        "y": 3.81,
+        "low": 3.81,
+        "high": 3.81
+      },
+      {
+        "x": "11月*",
+        "series": "PCE",
+        "y": 3.78,
+        "low": 3.78,
+        "high": 3.78
+      },
+      {
+        "x": "12月F",
+        "series": "PCE",
+        "y": 3.62,
+        "low": 3.537,
+        "high": 3.765
+      },
+      {
+        "x": "1月F",
+        "series": "PCE",
+        "y": 3.492,
+        "low": 3.306,
+        "high": 3.782
+      },
+      {
+        "x": "10月*",
+        "series": "核心 PCE",
+        "y": 3.21,
+        "low": 3.21,
+        "high": 3.21
+      },
+      {
+        "x": "11月*",
+        "series": "核心 PCE",
+        "y": 3.32,
+        "low": 3.32,
+        "high": 3.32
+      },
+      {
+        "x": "12月F",
+        "series": "核心 PCE",
+        "y": 3.246,
+        "low": 3.174,
+        "high": 3.329
+      },
+      {
+        "x": "1月F",
+        "series": "核心 PCE",
+        "y": 3.066,
+        "low": 2.932,
+        "high": 3.272
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "baseline",
+        "label": "基准",
+        "rows": [
+          {
+            "month": "2026-10",
+            "label": "10月*",
+            "status": "nowcast",
+            "scenario": "baseline",
+            "headline_mom": 0.31,
+            "core_mom": 0.27,
+            "headline_index": 132.66699670000003,
+            "core_index": 131.25543539999998,
+            "headline_yoy": 3.81,
+            "core_yoy": 3.21
+          },
+          {
+            "month": "2026-11",
+            "label": "11月*",
+            "status": "nowcast",
+            "scenario": "baseline",
+            "headline_mom": 0.17,
+            "core_mom": 0.26,
+            "headline_index": 132.89253059439002,
+            "core_index": 131.59669953203996,
+            "headline_yoy": 3.78,
+            "core_yoy": 3.32
+          },
+          {
+            "month": "2026-12",
+            "label": "12月F",
+            "status": "model_scenario",
+            "scenario": "baseline",
+            "headline_mom": 0.16,
+            "core_mom": 0.24,
+            "headline_index": 133.10515864334104,
+            "core_index": 131.91253161091686,
+            "headline_yoy": 3.62,
+            "core_yoy": 3.246
+          },
+          {
+            "month": "2027-01",
+            "label": "1月F",
+            "status": "model_scenario",
+            "scenario": "baseline",
+            "headline_mom": 0.18,
+            "core_mom": 0.22,
+            "headline_index": 133.34474792889907,
+            "core_index": 132.20273918046087,
+            "headline_yoy": 3.492,
+            "core_yoy": 3.066
+          }
+        ]
+      },
+      {
+        "id": "fast",
+        "label": "较快降温",
+        "rows": [
+          {
+            "month": "2026-10",
+            "label": "10月*",
+            "status": "nowcast",
+            "scenario": "fast",
+            "headline_mom": 0.31,
+            "core_mom": 0.27,
+            "headline_index": 132.66699670000003,
+            "core_index": 131.25543539999998,
+            "headline_yoy": 3.81,
+            "core_yoy": 3.21
+          },
+          {
+            "month": "2026-11",
+            "label": "11月*",
+            "status": "nowcast",
+            "scenario": "fast",
+            "headline_mom": 0.17,
+            "core_mom": 0.26,
+            "headline_index": 132.89253059439002,
+            "core_index": 131.59669953203996,
+            "headline_yoy": 3.78,
+            "core_yoy": 3.32
+          },
+          {
+            "month": "2026-12",
+            "label": "12月F",
+            "status": "model_scenario",
+            "scenario": "fast",
+            "headline_mom": 0.08,
+            "core_mom": 0.17,
+            "headline_index": 132.99884461886552,
+            "core_index": 131.82041392124444,
+            "headline_yoy": 3.537,
+            "core_yoy": 3.174
+          },
+          {
+            "month": "2027-01",
+            "label": "1月F",
+            "status": "model_scenario",
+            "scenario": "fast",
+            "headline_mom": 0.08,
+            "core_mom": 0.16,
+            "headline_index": 133.1052436945606,
+            "core_index": 132.03132658351842,
+            "headline_yoy": 3.306,
+            "core_yoy": 2.932
+          }
+        ]
+      },
+      {
+        "id": "hot",
+        "label": "再加速",
+        "rows": [
+          {
+            "month": "2026-10",
+            "label": "10月*",
+            "status": "nowcast",
+            "scenario": "hot",
+            "headline_mom": 0.31,
+            "core_mom": 0.27,
+            "headline_index": 132.66699670000003,
+            "core_index": 131.25543539999998,
+            "headline_yoy": 3.81,
+            "core_yoy": 3.21
+          },
+          {
+            "month": "2026-11",
+            "label": "11月*",
+            "status": "nowcast",
+            "scenario": "hot",
+            "headline_mom": 0.17,
+            "core_mom": 0.26,
+            "headline_index": 132.89253059439002,
+            "core_index": 131.59669953203996,
+            "headline_yoy": 3.78,
+            "core_yoy": 3.32
+          },
+          {
+            "month": "2026-12",
+            "label": "12月F",
+            "status": "model_scenario",
+            "scenario": "hot",
+            "headline_mom": 0.3,
+            "core_mom": 0.32,
+            "headline_index": 133.29120818617318,
+            "core_index": 132.0178089705425,
+            "headline_yoy": 3.765,
+            "core_yoy": 3.329
+          },
+          {
+            "month": "2027-01",
+            "label": "1月F",
+            "status": "model_scenario",
+            "scenario": "hot",
+            "headline_mom": 0.32,
+            "core_mom": 0.34,
+            "headline_index": 133.71774005236895,
+            "core_index": 132.46666952104235,
+            "headline_yoy": 3.782,
+            "core_yoy": 3.272
+          }
+        ]
+      }
+    ]
+  },
+  "forecast": {
+    "months": [
+      "2026-11",
+      "2026-12",
+      "2027-01"
+    ],
+    "labels": [
+      "11月",
+      "12月",
+      "1月"
+    ],
+    "headline": {
+      "central": [
+        3.86,
+        3.85,
+        4.01
+      ],
+      "low": [
+        3.86,
+        3.8,
+        3.9
+      ],
+      "high": [
+        3.86,
+        3.9,
+        4.1
+      ]
+    },
+    "core": {
+      "central": [
+        2.87,
+        2.89,
+        2.98
+      ],
+      "low": [
+        2.87,
+        2.85,
+        2.9
+      ],
+      "high": [
+        2.87,
+        2.95,
+        3.05
+      ]
+    }
+  },
+  "scenario_comparison": [
+    {
+      "label": "较快降温",
+      "headline": 3.55,
+      "core": 2.75,
+      "headline_pce": 3.31,
+      "core_pce": 2.93
+    },
+    {
+      "label": "基准",
+      "headline": 4.01,
+      "core": 2.98,
+      "headline_pce": 3.49,
+      "core_pce": 3.07
+    },
+    {
+      "label": "再加速",
+      "headline": 4.3,
+      "core": 3.2,
+      "headline_pce": 3.78,
+      "core_pce": 3.27
+    }
+  ],
+  "policy": {
+    "current_range": "3.75%—4.00%",
+    "intent_baseline": {
+      "december": "加息 25bp；50bp 为上行尾部风险",
+      "january": "暂停并保留后续加息选项；置信度低，市场仍略偏加息"
+    },
+    "meetings": [
+      {
+        "label": "Fed Decision in December?",
+        "event_slug": "fed-decision-in-december-20260729232808632",
+        "source": "polymarket",
+        "hike": 96.45,
+        "hold": 3.25,
+        "cut": 0.3,
+        "raw_probabilities": {
+          "cut": 0.003,
+          "hold": 0.0325,
+          "hike": 0.9640000000000001
+        },
+        "sibling_markets": 5,
+        "normalization_total": 0.9995,
+        "volume24hr": 3527296.18,
+        "end_date": "2026-12-09T23:59:00Z"
+      },
+      {
+        "label": "Fed Decision in January?",
+        "event_slug": "fed-decision-in-january-20260729233815502",
+        "source": "polymarket",
+        "hike": 61.4,
+        "hold": 36.69,
+        "cut": 1.91,
+        "raw_probabilities": {
+          "cut": 0.0195,
+          "hold": 0.375,
+          "hike": 0.6275
+        },
+        "sibling_markets": 5,
+        "normalization_total": 1.022,
+        "volume24hr": 111583.61,
+        "end_date": "2027-01-28T04:59:00Z"
+      },
+      {
+        "label": "Fed Decision in March?",
+        "event_slug": "fed-decision-in-march-2027",
+        "source": "polymarket",
+        "hike": 57.13,
+        "hold": 36.52,
+        "cut": 6.35,
+        "raw_probabilities": {
+          "cut": 0.0635,
+          "hold": 0.365,
+          "hike": 0.5710000000000001
+        },
+        "sibling_markets": 5,
+        "normalization_total": 0.9995,
+        "volume24hr": 10502.89,
+        "end_date": "2027-03-18T03:59:00Z"
+      },
+      {
+        "label": "Fed Decision in April?",
+        "event_slug": "fed-decision-in-april-2027",
+        "source": "polymarket",
+        "hike": 25.69,
+        "hold": 61.68,
+        "cut": 12.63,
+        "raw_probabilities": {
+          "cut": 0.13,
+          "hold": 0.635,
+          "hike": 0.2645
+        },
+        "sibling_markets": 5,
+        "normalization_total": 1.0295,
+        "volume24hr": 807.65,
+        "end_date": "2027-04-28T23:59:00Z"
+      }
+    ]
+  },
+  "speakers": [
+    {
+      "name": "Philip Jefferson",
+      "role": "联储副主席",
+      "date": "2026-11-19",
+      "title": "Jefferson, Monetary Policy amid Frequent and Complex Shocks",
+      "url": "https://www.federalreserve.gov/newsevents/speech/jefferson20261119a.htm",
+      "evidence": "通胀预期若有失锚风险，应更强反应；若价格压力受控，则可优先关注就业下行风险。当前 AI 建设仍推升需求与通胀。",
+      "inference": "未承诺具体动作。核心 PCE 目标差距扩大时更可能接受继续收紧；金融条件或就业转弱则支持暂停。",
+      "confidence": "中低",
+      "stance": "条件式偏鹰",
+      "source_excerpt": "At the International Monetary Fund and Central Bank of Brazil Conference “A Quarter Century of Inflation Targeting in Latin America: Progress, Challenges, and the Road Ahead,” Brasília, Brazil",
+      "evidence_kind": "speech_fact+model_inference"
+    },
+    {
+      "name": "Michelle Bowman",
+      "role": "联储理事",
+      "date": "2026-11-10",
+      "title": "Bowman, The U.S. Economy and Considerations for Monetary Policy",
+      "url": "https://www.federalreserve.gov/newsevents/speech/bowman20261110a.htm",
+      "evidence": "通胀压力持续、劳动力市场走强，仍需让通胀靠近 2%；同时强调金融条件收紧的成本和政策无预设路径。",
+      "inference": "支持维持紧缩并倾向 12 月加息，但更关注利率敏感部门成本，因而更偏 25bp 而非 50bp。",
+      "confidence": "中",
+      "stance": "谨慎偏鹰",
+      "source_excerpt": "Economic growth has gained momentum this year, driven by robust investment demand and solid consumer spending, and the labor market now appears to have stabilized. These outcomes suggest that the policy rate cuts toward the end of last year helped to address some labor market weakness. We are experiencing rapid technological change and ongoing geopolitical tensions, while inflation pressures have persisted for longer than I had hoped and have shown recent signs of broadening. Despite these challenges, increased investment in and use of artificial intelligence (AI), or super intelligence, are boosting economic growth and productivity and American families appear to be resilient.",
+      "evidence_kind": "speech_fact+model_inference"
+    },
+    {
+      "name": "Christopher Waller",
+      "role": "联储理事",
+      "date": "2026-11-10",
+      "title": "Waller, The Economic Outlook and Some Thoughts on Labor Market Dynamism",
+      "url": "https://www.federalreserve.gov/newsevents/speech/waller20261110a.htm",
+      "evidence": "即使 10 月通胀改善，也支持 12 月加 25bp；若核心 CPI 约 0.3%或更高，应考虑 50bp。10 月核心 CPI 实际为 0.296%。",
+      "inference": "按一位小数，其实际值触发预设条件，推导至少支持 25bp，且 50bp 风险上升；但没有数据后的正式确认，不把 50bp 当成既定立场。",
+      "confidence": "高/中",
+      "stance": "明确偏鹰",
+      "source_excerpt": "My subject today is the outlook for the U.S. economy and the implications for monetary policy. I think there is little disagreement about the basics of that outlook. The U.S. economy is growing strongly, with a labor market that has brought employment close to its long-term rate. But inflation remains too high, so I will explain why I believe further tightening of monetary policy will be needed, sooner rather than later, to return inflation to a path that will reach 2 percent in the medium term.",
+      "evidence_kind": "speech_fact+model_inference"
+    },
+    {
+      "name": "Tom Barkin",
+      "role": "里士满联储主席",
+      "date": "2026-11-09",
+      "title": "instagram",
+      "url": "https://www.richmondfed.org/press_room/speeches/thomas_i_barkin/2026/barkin_speech_20261109",
+      "evidence": "需求健康、通胀顽固，风险偏向通胀一侧；政策方向相对明确，但应谨慎行动。",
+      "inference": "方向支持进一步收紧，幅度更偏渐进 25bp。地区联储主席观点不等同于正式投票承诺。",
+      "confidence": "中",
+      "stance": "渐进偏鹰",
+      "source_excerpt": "Healthy firms are reluctant to lay off workers: They may be dragging their feet on hiring in the context of uncertainty and the potential of AI, but they are not firing. Layoffs remain muted. Initial unemployment claims are at 55-plus-year lows.",
+      "evidence_kind": "speech_fact+model_inference"
+    },
+    {
+      "name": "Beth Hammack",
+      "role": "克利夫兰联储主席",
+      "date": "2026-10-28",
+      "title": "Federal Reserve issues FOMC statement",
+      "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261028a.htm",
+      "evidence": "10 月会议投反对票，主张立即加息 25bp。11 月 17 日最新公开演讲主题为国债市场干预，不提供新的短期利率指引。",
+      "inference": "实际行动证明其偏鹰；若没有新的公开回撤，继续支持收紧的可能性较高，但不能据此推断支持 50bp。",
+      "confidence": "高/中",
+      "stance": "行动偏鹰",
+      "source_excerpt": "The Committee decided to maintain the target range for the federal funds rate at 3-3/4 to 4 percent, in support of the Federal Reserve's dual mandate. The Committee is continuing its policy of maintaining ample reserves in the banking system.",
+      "evidence_kind": "speech_fact+model_inference"
+    },
+    {
+      "name": "Kevin Warsh",
+      "role": "联储主席",
+      "date": "2026-11-16",
+      "title": "Warsh, Opening Remarks",
+      "url": "https://www.federalreserve.gov/newsevents/speech/warsh20261116a.htm",
+      "evidence": "讲话聚焦 AI、生产率与就业的长期情景，没有给出新的短期利率指引。",
+      "inference": "不从该讲话推导 12 月行动。主席层面的短期意图仍以 FOMC 声明和纪要为准。",
+      "confidence": "低",
+      "stance": "无新增信号",
+      "source_excerpt": "And, of course, I think of economic policy in the era of SI. At the Fed, our role in all this is neither advocacy nor opposition. Our responsibility is to recognize that the widespread adoption of this technology will have significant impact on the economy, with important implications for monetary policy down the road.",
+      "evidence_kind": "speech_fact+model_inference"
+    }
+  ],
+  "summary": {
+    "title": "11 月核心 PCE 距 2% 目标",
+    "value": "+1.32pp",
+    "description": "核心 PCE 月度动能降温，但同比目标差距在 10—11 月扩大。基准预测到 1 月仍有约 1.07pp 缺口，政策更可能是 12 月加息、1 月谨慎观望，而非降息。",
+    "status": "目标缺口"
+  },
+  "analysis": {
+    "report_date": "2026-11-20",
+    "data_expectations": {
+      "cpi_actual_through": "2026-10",
+      "pce_actual_through": "2026-09"
+    },
+    "summary": {
+      "title": "11 月核心 PCE 距 2% 目标",
+      "value": "+1.32pp",
+      "description": "核心 PCE 月度动能降温，但同比目标差距在 10—11 月扩大。基准预测到 1 月仍有约 1.07pp 缺口，政策更可能是 12 月加息、1 月谨慎观望，而非降息。",
+      "status": "目标缺口"
+    },
+    "baseline_scenario": "baseline",
+    "pce_scenarios": [
+      {
+        "id": "baseline",
+        "label": "基准",
+        "monthly": [
+          {
+            "month": "2026-12",
+            "headline_mom": 0.16,
+            "core_mom": 0.24
+          },
+          {
+            "month": "2027-01",
+            "headline_mom": 0.18,
+            "core_mom": 0.22
+          }
+        ]
+      },
+      {
+        "id": "fast",
+        "label": "较快降温",
+        "monthly": [
+          {
+            "month": "2026-12",
+            "headline_mom": 0.08,
+            "core_mom": 0.17
+          },
+          {
+            "month": "2027-01",
+            "headline_mom": 0.08,
+            "core_mom": 0.16
+          }
+        ]
+      },
+      {
+        "id": "hot",
+        "label": "再加速",
+        "monthly": [
+          {
+            "month": "2026-12",
+            "headline_mom": 0.3,
+            "core_mom": 0.32
+          },
+          {
+            "month": "2027-01",
+            "headline_mom": 0.32,
+            "core_mom": 0.34
+          }
+        ]
+      }
+    ],
+    "cpi_forecast": {
+      "months": [
+        "2026-11",
+        "2026-12",
+        "2027-01"
+      ],
+      "labels": [
+        "11月",
+        "12月",
+        "1月"
+      ],
+      "headline": {
+        "central": [
+          3.86,
+          3.85,
+          4.01
+        ],
+        "low": [
+          3.86,
+          3.8,
+          3.9
+        ],
+        "high": [
+          3.86,
+          3.9,
+          4.1
+        ]
+      },
+      "core": {
+        "central": [
+          2.87,
+          2.89,
+          2.98
+        ],
+        "low": [
+          2.87,
+          2.85,
+          2.9
+        ],
+        "high": [
+          2.87,
+          2.95,
+          3.05
+        ]
+      }
+    },
+    "scenario_comparison": [
+      {
+        "label": "较快降温",
+        "headline": 3.55,
+        "core": 2.75,
+        "headline_pce": 3.31,
+        "core_pce": 2.93
+      },
+      {
+        "label": "基准",
+        "headline": 4.01,
+        "core": 2.98,
+        "headline_pce": 3.49,
+        "core_pce": 3.07
+      },
+      {
+        "label": "再加速",
+        "headline": 4.3,
+        "core": 3.2,
+        "headline_pce": 3.78,
+        "core_pce": 3.27
+      }
+    ],
+    "speaker_interpretations": [
+      {
+        "url": "https://www.federalreserve.gov/newsevents/speech/jefferson20261119a.htm",
+        "name": "Philip Jefferson",
+        "role": "联储副主席",
+        "date": "2026-11-19",
+        "stance": "条件式偏鹰",
+        "confidence": "中低",
+        "evidence": "通胀预期若有失锚风险，应更强反应；若价格压力受控，则可优先关注就业下行风险。当前 AI 建设仍推升需求与通胀。",
+        "inference": "未承诺具体动作。核心 PCE 目标差距扩大时更可能接受继续收紧；金融条件或就业转弱则支持暂停。"
+      },
+      {
+        "url": "https://www.federalreserve.gov/newsevents/speech/bowman20261110a.htm",
+        "name": "Michelle Bowman",
+        "role": "联储理事",
+        "date": "2026-11-10",
+        "stance": "谨慎偏鹰",
+        "confidence": "中",
+        "evidence": "通胀压力持续、劳动力市场走强，仍需让通胀靠近 2%；同时强调金融条件收紧的成本和政策无预设路径。",
+        "inference": "支持维持紧缩并倾向 12 月加息，但更关注利率敏感部门成本，因而更偏 25bp 而非 50bp。"
+      },
+      {
+        "url": "https://www.federalreserve.gov/newsevents/speech/waller20261110a.htm",
+        "name": "Christopher Waller",
+        "role": "联储理事",
+        "date": "2026-11-10",
+        "stance": "明确偏鹰",
+        "confidence": "高/中",
+        "evidence": "即使 10 月通胀改善，也支持 12 月加 25bp；若核心 CPI 约 0.3%或更高，应考虑 50bp。10 月核心 CPI 实际为 0.296%。",
+        "inference": "按一位小数，其实际值触发预设条件，推导至少支持 25bp，且 50bp 风险上升；但没有数据后的正式确认，不把 50bp 当成既定立场。"
+      },
+      {
+        "url": "https://www.richmondfed.org/press_room/speeches/thomas_i_barkin/2026/barkin_speech_20261109",
+        "name": "Tom Barkin",
+        "role": "里士满联储主席",
+        "date": "2026-11-09",
+        "stance": "渐进偏鹰",
+        "confidence": "中",
+        "evidence": "需求健康、通胀顽固，风险偏向通胀一侧；政策方向相对明确，但应谨慎行动。",
+        "inference": "方向支持进一步收紧，幅度更偏渐进 25bp。地区联储主席观点不等同于正式投票承诺。"
+      },
+      {
+        "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261028a.htm",
+        "name": "Beth Hammack",
+        "role": "克利夫兰联储主席",
+        "date": "2026-10-28",
+        "stance": "行动偏鹰",
+        "confidence": "高/中",
+        "evidence": "10 月会议投反对票，主张立即加息 25bp。11 月 17 日最新公开演讲主题为国债市场干预，不提供新的短期利率指引。",
+        "inference": "实际行动证明其偏鹰；若没有新的公开回撤，继续支持收紧的可能性较高，但不能据此推断支持 50bp。"
+      },
+      {
+        "url": "https://www.federalreserve.gov/newsevents/speech/warsh20261116a.htm",
+        "name": "Kevin Warsh",
+        "role": "联储主席",
+        "date": "2026-11-16",
+        "stance": "无新增信号",
+        "confidence": "低",
+        "evidence": "讲话聚焦 AI、生产率与就业的长期情景，没有给出新的短期利率指引。",
+        "inference": "不从该讲话推导 12 月行动。主席层面的短期意图仍以 FOMC 声明和纪要为准。"
+      }
+    ],
+    "policy": {
+      "current_range": "3.75%—4.00%",
+      "intent_baseline": {
+        "december": "加息 25bp；50bp 为上行尾部风险",
+        "january": "暂停并保留后续加息选项；置信度低，市场仍略偏加息"
+      }
+    },
+    "chart_notes": {
+      "pce_forecast": "核心 PCE 基准为 3.32% → 3.25% → 3.07%；月度降温仍不足以让三个月内回到 2%。",
+      "scenarios": "即使较快降温，核心 PCE 仍约 2.93%；再加速会提高 12 月 50bp 或 1 月继续加息的风险。"
+    }
+  },
+  "nowcast": {
+    "status": "OK",
+    "monthly": {
+      "2026-11": {
+        "month": "2026-11",
+        "status": "nowcast",
+        "updated": "11/19",
+        "cpi": {
+          "mom": 0.07,
+          "yoy": 3.86
+        },
+        "core_cpi": {
+          "mom": 0.21,
+          "yoy": 2.87
+        },
+        "pce": {
+          "mom": 0.17,
+          "yoy": 3.78
+        },
+        "core_pce": {
+          "mom": 0.26,
+          "yoy": 3.32
+        }
+      },
+      "2026-10": {
+        "month": "2026-10",
+        "status": "nowcast",
+        "updated": "11/19",
+        "pce": {
+          "mom": 0.31,
+          "yoy": 3.81
+        },
+        "core_pce": {
+          "mom": 0.27,
+          "yoy": 3.21
+        }
+      }
+    },
+    "quarterly": [
+      {
+        "quarter": "2026:Q4",
+        "updated": "11/19",
+        "cpi": {
+          "annualized": 4.28
+        },
+        "core_cpi": {
+          "annualized": 3.4
+        },
+        "pce": {
+          "annualized": 3.87
+        },
+        "core_pce": {
+          "annualized": 3.38
+        }
+      }
+    ]
+  },
+  "source_manifest": {
+    "inflation": {
+      "bls": {
+        "status": "OK",
+        "errors": [],
+        "messages": [],
+        "latest_critical_month": "2026-10"
+      },
+      "fred": {
+        "status": "ERROR",
+        "errors": [
+          "CPIAUCNS: request failed for https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS&cosd=2023-01-01: urllib: The read operation timed out; curl: Command '['curl', '-sS', '--fail', '--max-time', '45', '-A', 'us-inflation-fed/1.0 (public macro research)', 'https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS&cosd=2023-01-01']' returned non-zero exit status 92.; urllib: The read operation timed out; curl: Command '['curl', '-sS', '--fail', '--max-time', '45', '-A', 'us-inflation-fed/1.0 (public macro research)', 'https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS&cosd=2023-01-01']' returned non-zero exit status 92.",
+          "CPIAUCSL: skipped after FRED transport failure",
+          "CPILFENS: skipped after FRED transport failure",
+          "CPILFESL: skipped after FRED transport failure",
+          "PCEPI: skipped after FRED transport failure",
+          "PCEPILFE: skipped after FRED transport failure"
+        ],
+        "fetched": [],
+        "latest_critical_month": null
+      },
+      "cache": {
+        "used": true,
+        "series": [
+          "pce:headline",
+          "pce:core"
+        ],
+        "previous_latest_month": "2026-10",
+        "derived_yearago_bases": true
+      }
+    },
+    "nowcast": "OK",
+    "fed_text": "OK",
+    "fed_odds": "OK",
+    "speech_items": 21,
+    "unmatched_speaker_interpretations": 0
+  }
+}

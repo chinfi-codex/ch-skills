@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Model-authored US inflation/Fed analysis",
+  "type": "object",
+  "required": ["data_expectations", "summary", "baseline_scenario", "pce_scenarios", "cpi_forecast", "scenario_comparison", "speaker_interpretations", "policy"],
+  "properties": {
+    "report_date": {"type": "string", "format": "date"},
+    "data_expectations": {
+      "type": "object",
+      "required": ["cpi_actual_through", "pce_actual_through"],
+      "properties": {
+        "cpi_actual_through": {"type": "string", "pattern": "^\\d{4}-\\d{2}$"},
+        "pce_actual_through": {"type": "string", "pattern": "^\\d{4}-\\d{2}$"}
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["title", "value", "description", "status"],
+      "properties": {
+        "title": {"type": "string"}, "value": {"type": "string"},
+        "description": {"type": "string"}, "status": {"type": "string"}
+      }
+    },
+    "baseline_scenario": {"type": "string"},
+    "pce_scenarios": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "required": ["id", "label", "monthly"],
+        "properties": {
+          "id": {"type": "string"}, "label": {"type": "string"},
+          "monthly": {
+            "type": "array",
+            "items": {
+              "type": "object", "required": ["month", "headline_mom", "core_mom"],
+              "properties": {
+                "month": {"type": "string", "pattern": "^\\d{4}-\\d{2}$"},
+                "headline_mom": {"type": "number"}, "core_mom": {"type": "number"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "cpi_forecast": {"type": "object"},
+    "scenario_comparison": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["label", "core", "core_pce"],
+        "properties": {
+          "label": {"type": "string"}, "headline": {"type": "number"},
+          "core": {"type": "number"}, "headline_pce": {"type": "number"},
+          "core_pce": {"type": "number"}
+        }
+      }
+    },
+    "speaker_interpretations": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["url", "evidence", "inference", "confidence", "stance"],
+        "properties": {
+          "url": {"type": "string", "format": "uri"}, "name": {"type": "string"},
+          "role": {"type": "string"}, "date": {"type": "string"},
+          "evidence": {"type": "string"}, "inference": {"type": "string"},
+          "confidence": {"type": "string"}, "stance": {"type": "string"}
+        }
+      }
+    },
+    "policy": {"type": "object"},
+    "chart_notes": {"type": "object"}
+  }
+}

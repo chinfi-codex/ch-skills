@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "pce": {
+    "headline": {"label": "PCE", "fred": "PCEPI"},
+    "core": {"label": "核心 PCE", "fred": "PCEPILFE"}
+  },
+  "breadth_keys": ["new_vehicles", "used_cars", "rent", "oer", "lodging", "airfare", "maintenance", "medical"],
+  "cpi": [
+    {"key": "headline", "label": "总体 CPI", "group": "headline", "bls_sa": "CUSR0000SA0", "bls_nsa": "CUUR0000SA0", "fred_sa": "CPIAUCSL", "fred_nsa": "CPIAUCNS"},
+    {"key": "core", "label": "核心 CPI", "group": "core", "bls_sa": "CUSR0000SA0L1E", "bls_nsa": "CUUR0000SA0L1E", "fred_sa": "CPILFESL", "fred_nsa": "CPILFENS"},
+    {"key": "energy", "label": "能源", "group": "energy", "bls_sa": "CUSR0000SA0E", "bls_nsa": "CUUR0000SA0E", "fred_sa": "CPIENGSL", "fred_nsa": "CPIENGNS"},
+    {"key": "shelter", "label": "住房", "group": "core", "bls_sa": "CUSR0000SAH1", "bls_nsa": "CUUR0000SAH1", "fred_sa": "CUSR0000SAH1", "fred_nsa": "CUUR0000SAH1"},
+    {"key": "food", "label": "食品", "group": "food", "bls_sa": "CUSR0000SAF1", "bls_nsa": "CUUR0000SAF1", "fred_sa": "CPIUFDSL", "fred_nsa": "CPIUFDNS"},
+    {"key": "food_home", "label": "家用食品", "group": "food", "bls_sa": "CUSR0000SAF11", "bls_nsa": "CUUR0000SAF11", "fred_sa": "CUSR0000SAF11", "fred_nsa": "CUUR0000SAF11"},
+    {"key": "food_away", "label": "外出就餐", "group": "food", "bls_sa": "CUSR0000SEFV", "bls_nsa": "CUUR0000SEFV", "fred_sa": "CUSR0000SEFV", "fred_nsa": "CUUR0000SEFV"},
+    {"key": "energy_commodities", "label": "能源商品", "group": "energy", "bls_sa": "CUSR0000SACE", "bls_nsa": "CUUR0000SACE", "fred_sa": "CUSR0000SACE", "fred_nsa": "CUUR0000SACE"},
+    {"key": "gasoline", "label": "汽油", "group": "energy", "bls_sa": "CUSR0000SETB01", "bls_nsa": "CUUR0000SETB01", "fred_sa": "CUSR0000SETB01", "fred_nsa": "CUUR0000SETB01"},
+    {"key": "electricity", "label": "电力", "group": "energy", "bls_sa": "CUSR0000SEHF01", "bls_nsa": "CUUR0000SEHF01", "fred_sa": "CUSR0000SEHF01", "fred_nsa": "CUUR0000SEHF01"},
+    {"key": "utility_gas", "label": "管道燃气", "group": "energy", "bls_sa": "CUSR0000SEHF02", "bls_nsa": "CUUR0000SEHF02", "fred_sa": "CUSR0000SEHF02", "fred_nsa": "CUUR0000SEHF02"},
+    {"key": "commodities", "label": "商品", "group": "headline", "bls_sa": "CUSR0000SAC", "bls_nsa": "CUUR0000SAC", "fred_sa": "CUSR0000SAC", "fred_nsa": "CUUR0000SAC"},
+    {"key": "services", "label": "服务", "group": "headline", "bls_sa": "CUSR0000SAS", "bls_nsa": "CUUR0000SAS", "fred_sa": "CUSR0000SAS", "fred_nsa": "CUUR0000SAS"},
+    {"key": "services_less_energy", "label": "服务剔除能源", "group": "core", "bls_sa": "CUSR0000SASLE", "bls_nsa": "CUUR0000SASLE", "fred_sa": "CUSR0000SASLE", "fred_nsa": "CUUR0000SASLE"},
+    {"key": "core_goods", "label": "核心商品", "group": "core", "bls_sa": "CUSR0000SACL1E", "bls_nsa": "CUUR0000SACL1E", "fred_sa": "CUSR0000SACL1E", "fred_nsa": "CUUR0000SACL1E"},
+    {"key": "services_ex_rent", "label": "服务剔除租金", "group": "core", "bls_sa": "CUSR0000SASL2RS", "bls_nsa": "CUUR0000SASL2RS", "fred_sa": "CUSR0000SASL2RS", "fred_nsa": "CUUR0000SASL2RS"},
+    {"key": "rent", "label": "主要住宅租金", "group": "core_breadth", "bls_sa": "CUSR0000SEHA", "bls_nsa": "CUUR0000SEHA", "fred_sa": "CUSR0000SEHA", "fred_nsa": "CUUR0000SEHA"},
+    {"key": "oer", "label": "房东等价租金", "group": "core_breadth", "bls_sa": "CUSR0000SEHC01", "bls_nsa": "CUUR0000SEHC01", "fred_sa": "CUSR0000SEHC01", "fred_nsa": "CUUR0000SEHC01"},
+    {"key": "lodging", "label": "外出住宿", "group": "core_breadth", "bls_sa": "CUSR0000SEHB", "bls_nsa": "CUUR0000SEHB", "fred_sa": "CUSR0000SEHB", "fred_nsa": "CUUR0000SEHB"},
+    {"key": "new_vehicles", "label": "新车", "group": "core_breadth", "bls_sa": "CUSR0000SETA01", "bls_nsa": "CUUR0000SETA01", "fred_sa": "CUSR0000SETA01", "fred_nsa": "CUUR0000SETA01"},
+    {"key": "used_cars", "label": "二手车", "group": "core_breadth", "bls_sa": "CUSR0000SETA02", "bls_nsa": "CUUR0000SETA02", "fred_sa": "CUSR0000SETA02", "fred_nsa": "CUUR0000SETA02"},
+    {"key": "airfare", "label": "机票", "group": "core_breadth", "bls_sa": "CUSR0000SETG01", "bls_nsa": "CUUR0000SETG01", "fred_sa": "CUSR0000SETG01", "fred_nsa": "CUUR0000SETG01"},
+    {"key": "transport", "label": "交通服务", "group": "core", "bls_sa": "CUSR0000SAS4", "bls_nsa": "CUUR0000SAS4", "fred_sa": "CUSR0000SAS4", "fred_nsa": "CUUR0000SAS4"},
+    {"key": "medical", "label": "医疗服务", "group": "core_breadth", "bls_sa": "CUSR0000SAM2", "bls_nsa": "CUUR0000SAM2", "fred_sa": "CUSR0000SAM2", "fred_nsa": "CUUR0000SAM2"},
+    {"key": "maintenance", "label": "汽车维修", "group": "core_breadth", "bls_sa": "CUSR0000SETD", "bls_nsa": "CUUR0000SETD", "fred_sa": "CUSR0000SETD", "fred_nsa": "CUUR0000SETD"}
+  ]
+}

@@ -55,6 +55,7 @@ shared:
         - a-stock-earnings-forecast
         - a-stock-quarterly-report
         - chstock-usmarket-report
+        - chstock-us-inflation-fed
         - ch-news-reporter
         - a-stock-daily-market-sense
         - ch-tech-explainer
@@ -151,6 +152,8 @@ exclude:
     a-stock-pool-tracker:
       - reports
     chstock-usmarket-report:
+      - outputs
+    chstock-us-inflation-fed:
       - outputs
     us-ai-semi-earnings:
       - reports

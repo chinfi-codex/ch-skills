@@ -58,6 +58,10 @@ AI_MD = """# AI 工程日报 | 2026-08-08
 
 横轴正文。
 
+## 工程经验与 Agent 架构演进
+
+工程经验与架构演进正文。
+
 ## 资本与政策
 
 资本正文。
@@ -181,28 +185,20 @@ class NewsRenderPlanIntegrationTests(unittest.TestCase):
         self.assertEqual(ids, ["profile-probabilities"])
         self.assertIn('data-component-type="ranked_bar"', html)
 
-    def test_ai_without_history_renders_only_position_map(self) -> None:
+    def test_ai_without_history_renders_no_axis_figures(self) -> None:
         job, html = self.build("ai_daily", AI_MD, ai_watchboard())
-        self.assertEqual(job.summary["axis_figures"], 1)
-        self.assertEqual(figure_ids(html), ["ai-ordinal-position"])
-        self.assertIn("无历史可比", html)
+        self.assertEqual(job.summary["axis_figures"], 0)
+        self.assertEqual(figure_ids(html), [])
+        self.assertNotIn("双轴定位图", html)
 
-    def test_ai_with_history_renders_map_and_migration_before_tracking(self) -> None:
+    def test_ai_with_history_renders_only_migration_before_tracking(self) -> None:
         job, html = self.build("ai_daily", AI_MD, ai_watchboard(), ai_history())
-        self.assertEqual(job.summary["axis_figures"], 2)
-        ids = figure_ids(html)
-        self.assertEqual(ids, ["ai-ordinal-position", "ai-stage-matrix"])
+        self.assertEqual(job.summary["axis_figures"], 1)
+        self.assertEqual(figure_ids(html), ["ai-stage-matrix"])
         self.assertLess(html.index("ai-stage-matrix"), html.index('data-sec="tracking"'))
-        self.assertIn("渗透度 →", html)
-        self.assertIn("能力成熟度 ↑", html)
-        self.assertIn("实验 → 收敛中", html)
-        self.assertIn("早期采用 / 收敛中", html)
-        self.assertNotIn("days_label", html)
-        self.assertNotIn("links:", html)
-        self.assertNotIn("2；；", html)
-        form_marker = html.split('class="rc-form-marker"', 1)[1].split("</g>", 1)[0]
-        self.assertIn('x1="494.00"', form_marker)
-        self.assertIn('data-from-y-score="1.5"', html)
+        self.assertNotIn("ai-ordinal-position", html)
+        self.assertNotIn("双轴定位图", html)
+        self.assertIn("2 天档位迁移带", html)
 
 
 if __name__ == "__main__":

@@ -25,6 +25,7 @@ takes `clock`/`sleep` callables for the same reason.
 
 from __future__ import annotations
 
+import gzip
 import http.client
 import json
 import random
@@ -62,7 +63,8 @@ DEFAULT_HEADERS: Dict[str, str] = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
         "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146 Safari/537.36"
-    )
+    ),
+    "Accept-Encoding": "gzip",
 }
 
 __all__ = [
@@ -147,6 +149,13 @@ def get_header(headers: Mapping[str, str], name: str) -> Optional[str]:
         if key.lower() == lowered:
             return value
     return None
+
+
+def _decode_http_body(body: bytes, headers: Mapping[str, str]) -> str:
+    encoding = (get_header(headers, "Content-Encoding") or "").lower().strip()
+    if encoding == "gzip":
+        body = gzip.decompress(body)
+    return body.decode("utf-8", "replace")
 
 
 def _classify_status(status: int) -> str:
@@ -269,17 +278,19 @@ def _urllib_opener(
     )
     try:
         with _get_opener().open(request, timeout=timeout) as response:
-            text = response.read().decode("utf-8", "replace")
+            headers = dict(response.headers.items())
+            text = _decode_http_body(response.read(), headers)
             return RawResponse(
                 status=response.status,
-                headers=dict(response.headers.items()),
+                headers=headers,
                 body=text,
             )
     except urllib.error.HTTPError as exc:  # non-2xx still carries a response
-        text = exc.read().decode("utf-8", "replace") if exc.fp is not None else ""
+        headers = dict(exc.headers.items()) if exc.headers else {}
+        text = _decode_http_body(exc.read(), headers) if exc.fp is not None else ""
         return RawResponse(
             status=exc.code,
-            headers=dict(exc.headers.items()) if exc.headers else {},
+            headers=headers,
             body=text,
         )
     except urllib.error.URLError as exc:

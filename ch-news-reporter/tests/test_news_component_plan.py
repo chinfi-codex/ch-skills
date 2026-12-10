@@ -82,18 +82,12 @@ class GeoComponentPlanTests(unittest.TestCase):
 
 
 class AiComponentPlanTests(unittest.TestCase):
-    def test_map_preserves_stage_completion_and_links_without_history(self) -> None:
+    def test_without_history_has_no_axis_components(self) -> None:
         components, datasets = ai_components(ai_watchboard(), [])
-        self.assertEqual(len(components), 1)
-        self.assertEqual(components[0]["type"], "ordinal_position_map")
-        data = datasets["ai-position-map"]
-        self.assertEqual(data["items"][0]["x_stage"], 2)
-        self.assertEqual(data["items"][0]["y_score"], 2.5)
-        self.assertFalse(data["items"][0]["unlinked"])
-        self.assertEqual(data["forms"][0]["score"], 2.5)
-        RenderPlan(components=components, datasets=datasets)
+        self.assertEqual(components, [])
+        self.assertEqual(datasets, {})
 
-    def test_history_produces_vertical_move_and_silent_drop_matrix(self) -> None:
+    def test_history_produces_only_silent_drop_matrix(self) -> None:
         history = [
             ("2026-08-06", {"frame": {
                 "agent_eng_vectors": [{"id": "v-a", "vector": "矢量 A", "stage": "实验"}],
@@ -109,12 +103,11 @@ class AiComponentPlanTests(unittest.TestCase):
             }}),
         ]
         components, datasets = ai_components(ai_watchboard(), history)
-        self.assertEqual([item["type"] for item in components], ["ordinal_position_map", "state_matrix"])
-        move = datasets["ai-position-map"]["moves"][0]
-        self.assertEqual(move["from_score"], 1.5)
+        self.assertEqual([item["type"] for item in components], ["state_matrix"])
+        self.assertNotIn("ai-position-map", datasets)
         matrix = datasets["ai-state-matrix"]
         self.assertTrue(any(cell["state"] == "gone" for cell in matrix["cells"]))
-        self.assertIn("没结算就从 frame 里消失", components[1]["caption"])
+        self.assertIn("没结算就从 frame 里消失", components[0]["caption"])
         RenderPlan(components=components, datasets=datasets)
 
 

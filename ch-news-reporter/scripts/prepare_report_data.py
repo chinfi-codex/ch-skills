@@ -570,7 +570,7 @@ def apply_profile_filters(
         items = [
             item
             for item in items
-            if item.get("source_type") != "rss"
+            if item.get("source_type") not in {"rss", "official_web"}
             or str((item.get("metadata") or {}).get("category") or "") in categories
         ]
     item_keywords = profile_item_keywords(profile)
@@ -767,7 +767,7 @@ def build_enrichment_candidates(items: list[dict[str, Any]]) -> list[dict[str, A
             metadata = item.get("metadata") or {}
             url = str(metadata.get("website") or item.get("url") or "")
             add_target(item, "product_website", url, "Product Hunt website")
-        elif source_type in {"hacker_news", "rss"}:
+        elif source_type in {"hacker_news", "rss", "official_web"}:
             url = str(item.get("url") or "")
             if "news.ycombinator.com/item" in url:
                 continue

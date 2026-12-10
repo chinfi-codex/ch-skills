@@ -230,7 +230,7 @@ def load_state_history(
     """Oldest→newest (date_key, payload) for the trailing window.
 
     Best-effort: any database problem degrades to an empty history, which drops
-    the migration band and the movement arrows but keeps the map itself.
+    history-dependent components without blocking the report.
     """
     if not end_date or days < 2:
         return []

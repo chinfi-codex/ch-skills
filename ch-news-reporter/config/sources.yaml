@@ -4,10 +4,9 @@
 # the SQLite `source_name` column and used for deduplication.
 #
 # AI 日报重点公司信源覆盖说明:
-#   有官方 RSS: OpenAI / Google AI / HuggingFace / NVIDIA / Microsoft AI
-#   无官方 RSS(由 Agent 通过 The Decoder / Juya / AI Hot / 金十等转述源 enrich):
-#     Anthropic / Meta AI / Google DeepMind / Mistral
-#   中国厂商(均无英文官方 RSS,Kimi/智谱/Minimax/腾讯/阿里/字节/DeepSeek/百度): 同上,经第三方源 enrich
+#   官方 RSS: OpenAI / Google AI / HuggingFace / NVIDIA / Microsoft AI / Mistral / Meta Engineering
+#   官方网页直连(official_web): Anthropic Engineering / Google DeepMind / Qwen / Kimi / MiniMax / 字节 Seed
+#   其余无稳定列表或日期的厂商仍由 The Decoder / Juya / AI Hot / 金十等转述源补充。
 #
 # AI 日报二级信号层(观点/解读,非厂商一手;均为带每条发布时间的可抓取 RSS):
 #   独立分析 / Newsletter: Ben's Bites / TLDR AI / Import AI(Jack Clark)/ The Neuron /
@@ -24,11 +23,52 @@
 # 低于阈值视为"覆盖不足"并重采,避免旧默认"一条即齐"的假覆盖。典型日产量注释在旁。
 collect_min_rows:
   jin10: 300            # 金十电报典型日产量 300-600 条
-  rss: 35               # 45 个 feed(ai 25 / geopolitics 8 / finance 2 / space 10),典型日合计 35-100 条
+  rss: 35               # 47 个 feed(ai 27 / geopolitics 8 / finance 2 / space 10),典型日合计 35-100 条
+  official_web: 1       # 官方实验室更新不是每日都有；无更新时保留 feed_empty 诊断
   github_trending: 20   # 日榜约 25 个仓库
   product_hunt: 10      # featured 日榜约 10-20 个
   hacker_news: 20       # top/best 合并去重后约 30-60 条
   polymarket: 10        # 快照型,关键词过滤后约 10-50 条
+
+official_web:
+  - name: Anthropic Engineering
+    url: https://www.anthropic.com/engineering
+    article_pattern: 'https://www\.anthropic\.com/research/[^/?#]+/?'
+    category: ai
+    enabled: true
+    max_articles: 30
+  - name: Google DeepMind Blog
+    url: https://deepmind.google/blog/
+    article_pattern: 'https://deepmind\.google/blog/[^/?#]+/'
+    category: ai
+    enabled: true
+    max_articles: 30
+  - name: Qwen Blog
+    url: https://qwenlm.github.io/blog/
+    article_pattern: 'https://qwenlm\.github\.io/blog/[^/?#]+/'
+    category: ai
+    enabled: true
+    max_articles: 15
+  - name: Kimi Research Blog
+    url: https://www.kimi.com/blog/
+    article_pattern: 'https://www\.kimi\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?blog/[^/?#]+/?'
+    category: ai
+    enabled: true
+    max_articles: 20
+    date_fallback: dateModified
+  - name: MiniMax News
+    url: https://www.minimax.io/news
+    article_pattern: 'https://www\.minimax\.io/(?:blog|news)/[^/?#]+/?'
+    category: ai
+    enabled: true
+    max_articles: 20
+  - name: ByteDance Seed Blog
+    url: https://seed.bytedance.com/zh/
+    article_pattern: 'https://seed\.bytedance\.com/zh/blog/[^/?#]+/?'
+    category: ai
+    enabled: true
+    max_articles: 20
+    title_from_description: true
 
 rss:
   - name: OpenAI Blog
@@ -54,6 +94,14 @@ rss:
   - name: Microsoft AI Blog
     # 旧 blogs.microsoft.com/ai/feed/ 已 410 Gone；切换到官方 AI 主题源 news.microsoft.com
     url: https://news.microsoft.com/source/topics/ai/feed/
+    category: ai
+    enabled: true
+  - name: Mistral Blog
+    url: https://mistral.ai/rss.xml
+    category: ai
+    enabled: true
+  - name: Meta Engineering
+    url: https://engineering.fb.com/feed/
     category: ai
     enabled: true
   - name: The Decoder

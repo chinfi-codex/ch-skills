@@ -246,36 +246,13 @@ def ai_components(watchboard: Dict[str, Any], history: Sequence[Tuple[str, dict]
     vectors, forms = axis.parse_vectors(frame), axis.parse_forms(frame)
     if not vectors and not forms:
         return [], {}
-    objects = axis.parse_objects(watchboard)
     history = list(history)
     series = axis.stage_series(history) if len(history) >= 2 else {"vectors": {}, "forms": {}, "names": {}}
-    moves = _axis_moves(vectors, series, history)
     components: List[Dict[str, Any]] = []
     datasets: Dict[str, Any] = {}
 
-    map_data = _axis_map_data(watchboard, vectors, forms, objects, moves)
-    datasets["ai-position-map"] = map_data
-    window = len(history)
-    if moves:
-        caption = f"{window} 天窗口内档位位移 {len(moves)} 次：" + "、".join(
-            f"{move['name']} {move['date']}" for move in moves[:3]
-        ) + "。"
-    elif window >= 2:
-        caption = f"{window} 天窗口内档位一次都没动——今天是证据积累日，不是地图移动日。"
-    else:
-        caption = "无历史可比，本图只画当日快照。"
-    if objects:
-        caption += f" 星与圆点是今天定级的 {len(objects)} 个对象，落在它推动的矢量 × 形态那一格。"
-    components.append(component(
-        "ai-ordinal-position", "ordinal_position_map", "同时观察能力成熟度、渗透度与今日对象位置",
-        "ai-position-map", "hero", legacy_titles=("一句话结论",),
-        options={"unlinked_lane": True},
-        title="双轴定位图 · 能力成熟度 × 渗透度",
-        subtitle=f"{watchboard.get('as_of') or ''} · 纵轴档位 + 毕业三条完成度，横轴档位 + 五追问命中数".strip(" ·"),
-        caption=caption,
-    ))
-
     if series["vectors"] or series["forms"]:
+        window = len(history)
         matrix, promotions, dropped = _axis_matrix_data(history, series)
         datasets["ai-state-matrix"] = matrix
         caption = f"每格一天，颜色是当天的档位。{window} 天里合计 {promotions} 次档位变化。"
@@ -290,68 +267,6 @@ def ai_components(watchboard: Dict[str, Any], history: Sequence[Tuple[str, dict]
             caption=caption,
         ))
     return components, datasets
-
-
-def _axis_moves(vectors: List[dict], series: Dict[str, Any], history: Sequence[Tuple[str, dict]]) -> List[dict]:
-    moves = []
-    for vector in vectors:
-        past = series["vectors"].get(vector["id"])
-        held = axis.days_at_stage(past)
-        if not held:
-            continue
-        vector["days_label"] = f"{'≥' if held[1] else ''}{held[0]} 天"
-        if not held[1] and held[0] < len(past):
-            prior_stage = past[len(past) - held[0] - 1]
-            if isinstance(prior_stage, int) and prior_stage != vector["stage"]:
-                moves.append({
-                    "id": vector["id"], "name": vector["name"],
-                    "from_stage": prior_stage, "from_score": prior_stage + 0.5,
-                    "date": history[len(past) - held[0]][0][5:],
-                })
-    return moves
-
-
-def _axis_map_data(watchboard: Dict[str, Any], vectors: List[dict], forms: List[dict],
-                   objects: List[dict], moves: List[dict]) -> Dict[str, Any]:
-    links = axis._link_map(vectors, forms)
-    form_scores = {form["id"]: axis._score(form["pen"], form["asks"], 5) for form in forms}
-    form_by_id = {form["id"]: form for form in forms}
-    vector_by_id = {vector["id"]: vector for vector in vectors}
-    items = []
-    for vector in sorted(vectors, key=lambda item: (-item["stage"], item["id"])):
-        linked_scores = [form_scores[fid] for fid in links[vector["id"]] if fid in form_scores]
-        items.append({
-            **vector,
-            "x_score": sum(linked_scores) / len(linked_scores) if linked_scores else None,
-            "y_score": axis._score(vector["stage"], vector["grad"], 3),
-            "x_stage": form_by_id[links[vector["id"]][0]]["pen"] if links[vector["id"]] else 0,
-            "y_stage": vector["stage"],
-            "completion": vector["grad"] / 3 if vector["grad"] is not None else None,
-            "unlinked": not bool(linked_scores),
-        })
-    object_rows = []
-    for item in objects:
-        form = form_by_id.get(item.get("form_id") or "")
-        vector = vector_by_id.get(item.get("vector_id") or "")
-        object_rows.append({
-            **item,
-            "x_score": form_scores.get(form["id"]) if form else None,
-            "y_score": axis._score(vector["stage"], vector["grad"], 3) if vector else None,
-            "x_stage": form["pen"] if form else 0,
-            "y_stage": vector["stage"] if vector else 0,
-        })
-    return {
-        "x_axis": {"label": "渗透度 →"},
-        "y_axis": {"label": "能力成熟度 ↑"},
-        "x_stages": [{"id": index, "label": axis.PEN_NAMES[index]} for index in (1, 2, 3)],
-        "y_stages": [{"id": index, "label": axis.STAGE_NAMES[index]} for index in (1, 2, 3)],
-        "items": items,
-        "forms": [{**form, "score": form_scores[form["id"]],
-                   "completion": form["asks"] / 5 if form["asks"] is not None else None} for form in forms],
-        "objects": object_rows,
-        "moves": moves,
-        "as_of": watchboard.get("as_of"),
-    }
 
 
 def _axis_matrix_data(history: Sequence[Tuple[str, dict]], series: Dict[str, Any]):

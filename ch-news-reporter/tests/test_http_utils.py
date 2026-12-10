@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import sys
 import threading
 import unittest
@@ -147,17 +148,26 @@ class FetchRetryTests(unittest.TestCase):
         payload = http_utils.fetch_json("http://x/", opener=opener, sleep=FakeSleep())
         self.assertEqual(payload, {"a": 1})
 
-    def test_post_method_and_default_user_agent(self):
+    def test_post_method_and_default_headers(self):
         opener, calls = make_opener([(200, {}, "ok")])
 
         def check(url, *, method, headers, body, timeout):
             self.assertEqual(method, "POST")
             self.assertEqual(body, b"{}")
             self.assertIn("User-Agent", headers)
+            self.assertEqual(headers.get("Accept-Encoding"), "gzip")
             return http_utils.RawResponse(status=200, headers={}, body="ok")
 
         http_utils.fetch_text("http://x/", body=b"{}", opener=check, sleep=FakeSleep())
         self.assertEqual(len(calls), 0)  # check opener used, not make_opener's
+
+    def test_gzip_response_is_decompressed_before_decoding(self):
+        compressed = gzip.compress('<?xml version="1.0"?><rss>AI Hot</rss>'.encode())
+        text = http_utils._decode_http_body(compressed, {"Content-Encoding": "gzip"})
+        self.assertIn("AI Hot", text)
+
+    def test_uncompressed_response_is_unchanged(self):
+        self.assertEqual(http_utils._decode_http_body("中文".encode(), {}), "中文")
 
 
 class TokenBucketTests(unittest.TestCase):

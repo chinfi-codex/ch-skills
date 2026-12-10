@@ -8,6 +8,7 @@ profiles:
       - hacker_news
       - github_trending
       - rss
+      - official_web
       - jin10
     rss_categories: [ai]
     state_enabled: true
@@ -20,6 +21,7 @@ profiles:
         hacker_news: 20
         github_trending: 30
         rss: 60
+        official_web: 40
         jin10: 70
       hard_max_share: 0.70
     value_grading:
@@ -29,8 +31,7 @@ profiles:
       deep_url_max: 6
     render:
       pill_set: ai
-      # 双轴定位图（挂「一句话结论」段末）+ 档位迁移带（挂「待跟踪」之前）。
-      # 需要 --watchboard；迁移带与位移箭头另需 report_state 历史，取不到就自动省略。
+      # 档位迁移带（挂「待跟踪」之前）需要 --watchboard 与 report_state 历史，取不到就自动省略。
       axis_chart: true
     # frame schema 已迁入 references/reports/ai_daily/framework.md 机器区(唯一可信源)
     # 重点公司归类字典:Agent 读取 evidence packet 后用这个字典把当日新闻按公司归类

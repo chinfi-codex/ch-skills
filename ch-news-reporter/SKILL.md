@@ -1,6 +1,6 @@
 ---
 name: ch-news-reporter
-description: 当用户要求从金十、GitHub Trending、Product Hunt、Hacker News、Polymarket、RSS 等多信源采集财经、AI、宏观或全球地缘风险新闻，建立统一新闻数据表，按 report profile 生成 evidence packet，并输出四类固定主题日报——AI 日报、每日宏观日报、地缘日报（覆盖中东、俄乌、台海、朝鲜半岛、红海/航运、能源通道、制裁、联盟与大国博弈，含风险资产影响）、商业航天日报（覆盖发射运力、卫星与载荷、订单披露、产业融资四条国内主线与海外动向），或把这些日报导出为 HTML/网页/可视化单页时，必须使用此 skill。适用于“今天 AI 有什么重要新闻”“生成今天宏观日报”“生成今天地缘日报”“生成今天商业航天日报”“把宏观日报导出成 HTML/网页版”“跟踪 CPI/PPI/社融/PMI/非农/美债/Brent/黄金信号”“结合 PH/HN/GitHub Trending 写 AI 日报”“分析红海/霍尔木兹/俄乌/台海/制裁对油价、航运和风险资产的影响”“今天商业航天有什么进展/星舰/卫星互联网/火箭发射/航天订单”等多步骤任务；本 skill 不采集财联社/CLS 数据，只产出上述四类固定日报，不用于临时/零碎新闻检索与自由主题研究、单条网页摘要、普通聊天式新闻问答、股票实时交易建议或不需要本地数据采集的简单搜索。
+description: 当用户要求从金十、GitHub Trending、Product Hunt、Hacker News、Polymarket、RSS、模型实验室官网等多信源采集财经、AI、宏观或全球地缘风险新闻，建立统一新闻数据表，按 report profile 生成 evidence packet，并输出四类固定主题日报——AI 日报、每日宏观日报、地缘日报（覆盖中东、俄乌、台海、朝鲜半岛、红海/航运、能源通道、制裁、联盟与大国博弈，含风险资产影响）、商业航天日报（覆盖发射运力、卫星与载荷、订单披露、产业融资四条国内主线与海外动向），或把这些日报导出为 HTML/网页/可视化单页时，必须使用此 skill。适用于“今天 AI 有什么重要新闻”“生成今天宏观日报”“生成今天地缘日报”“生成今天商业航天日报”“把宏观日报导出成 HTML/网页版”“跟踪 CPI/PPI/社融/PMI/非农/美债/Brent/黄金信号”“结合 PH/HN/GitHub Trending 写 AI 日报”“分析红海/霍尔木兹/俄乌/台海/制裁对油价、航运和风险资产的影响”“今天商业航天有什么进展/星舰/卫星互联网/火箭发射/航天订单”等多步骤任务；本 skill 不采集财联社/CLS 数据，只产出上述四类固定日报，不用于临时/零碎新闻检索与自由主题研究、单条网页摘要、普通聊天式新闻问答、股票实时交易建议或不需要本地数据采集的简单搜索。
 ---
 
 # CH News Reporter
@@ -71,7 +71,7 @@ DB-first 的取数/回写脚本(`collect_news.py` / `prepare_report_data.py` / `
 python scripts/_shared/skill_runtime/runner.py --skill-root . run news.collect -- --date today --only-missing
 ```
 
-`--only-missing` 会先查库里目标日期各源的行数,只对行数低于阈值的源发起采集,已有的源连网络请求都不发。阈值按源取 `config/sources.yaml` 的 `collect_min_rows`(金十 300 / rss 45 / github_trending 20 / product_hunt 10 / hacker_news 20 / polymarket 10,约为各源典型日产量),`--min-rows N` 可全源统一覆盖;配置缺失时回退默认 1。今天首跑时库空→全采;重跑或补历史日→读库不重采,保证同一报告日的证据可复现(这也是 watchboard 跨天结算能成立的前提)。需要强制重抓时用 `--replace-date`(优先级高于 `--only-missing`)。
+`--only-missing` 会先查库里目标日期各源的行数,只对行数低于阈值的源发起采集,已有的源连网络请求都不发。阈值按源取 `config/sources.yaml` 的 `collect_min_rows`(金十 300 / rss 35 / official_web 1 / github_trending 20 / product_hunt 10 / hacker_news 20 / polymarket 10),`--min-rows N` 可全源统一覆盖;配置缺失时回退默认 1。今天首跑时库空→全采;重跑或补历史日→读库不重采,保证同一报告日的证据可复现(这也是 watchboard 跨天结算能成立的前提)。需要强制重抓时用 `--replace-date`(优先级高于 `--only-missing`)。
 
 常用参数：
 
@@ -79,8 +79,8 @@ python scripts/_shared/skill_runtime/runner.py --skill-root . run news.collect -
 - `--only-missing`：DB-first,只补库里当天缺失的源;已有的源跳过,不发请求。
 - `--min-rows N`:配合 `--only-missing`,全源统一覆盖 `collect_min_rows` 的每源阈值;不传则按配置逐源判定。
 - `--no-watermark`：禁用金十翻页水位线(默认从第 2 页起,某页过半条目已入库即停止翻页),强制翻满 10 页上限。
-- `--source all|jin10|github|rss|product_hunt|hacker_news|polymarket`：限制采集来源，默认 `all`。
-- `--config config/sources.yaml`：RSS 配置文件。
+- `--source all|jin10|github|rss|official_web|product_hunt|hacker_news|polymarket`：限制采集来源，默认 `all`。
+- `--config config/sources.yaml`：RSS 与官方实验室网页配置文件。
 - `--db data/news_research.sqlite`：仅 SQLite fallback 使用的本地文件路径；PostgreSQL 模式下忽略。
 - `--limit N`：每个来源最多写入 N 条，适合调试。
 - `--replace-date`：先删除目标日期内所选来源的旧数据，再重新写入；修正规则或重跑当天库时使用（覆盖 `--only-missing`）。
@@ -89,6 +89,7 @@ python scripts/_shared/skill_runtime/runner.py --skill-root . run news.collect -
 
 - 金十电报通过金十 MCP `list_flash` 接入，需要环境变量 `JIN10_AUTH_TOKEN`；脚本会尝试按 cursor 翻页，实际返回量取决于 MCP 服务。
 - RSS 只写入目标日期内有明确发布时间的条目；没有发布时间的 RSS 条目默认跳过。feed 抓取成功但当日 0 条时会写一条 `error_type=feed_empty` 的诊断行，与抓取异常区分，coverage 里可见。
+- `official_web` 直连 Anthropic Engineering、Google DeepMind、Qwen、Kimi、MiniMax、字节 Seed 官方列表，逐篇读取文章页的 `article:published_time` / JSON-LD `datePublished`、标题与摘要；字节 Seed 可用列表日期兜底，Kimi 只有 `dateModified` 时按官方更新日期入库并在 `metadata.date_field` 明示，不当作首发日期。其余没有明确日期的文章写 `missing_article_fields` 诊断。
 - GitHub Trending 会采集 daily 榜单，并补充 GitHub API 中的 repo 元数据。
 - Product Hunt 使用 `PRODUCTHUNT_TOKEN` 调用官方 GraphQL API，只采集热门/高排名产品发布，保留 votes、comments、dailyRank、topics、makers 等结构化字段。
 - Hacker News 只采集官方 Firebase API 的 `topstories` 和 `beststories`，不采集 `newstories`。另对分数最高的若干 story 采集热门一级评论，写入该 story 的 `metadata.comments`（`author`/`text`/`kids_count`，HTML 已去标签）；深度由常量 `HN_COMMENT_STORY_LIMIT`（默认 10）和 `HN_COMMENT_LIMIT`（默认 5）封顶，也可用 `--hn-comment-stories` / `--hn-comments-per-story` 覆盖，评论抓取失败时静默降级（该 story 无 `comments` 键）。
@@ -115,7 +116,7 @@ evidence packet 现在还带两块新内容(DB-first 与活动状态):
 - `coverage`：本 profile 各期望源在库里当天的行数、缺失源、profile 相关 feed 失败，以及最终 packet 的分源选择摘要。某源缺数或具体 feed 失败时,报告里相应判断要降级标注；不能用 RSS 总行数掩盖关键官方源抓取失败。
 - `prior_state`：`state_enabled` 的 profile(四个日报都已开启)会带上**最近一期 watchboard**(date < 今天)。markdown 输出里是 `## Prior Watchboard` 段,列出今天必须逐条结算的 open 跟踪项;冷启动(无上一期)时按各 profile methodology 的种子/默认构造第一份。机制见 `references/reports/watchboard.md`。
 
-`prepare_report_data.py` 会按 profile 的 `rss_categories` 过滤 RSS，避免地缘 RSS 污染 AI 日报。RSS 池现有四类 category：`ai`(25 个源)、`geopolitics`(8)、`finance`(2)、`space`(10)；四个日报都声明了 `rss_categories`，新增源只会进它声明的那一类。`space_daily` 额外用 `item_exclude_keywords` 做二次排噪——命中排除词（如 Grok / xAI / 大模型类）的条目即便来自航天 feed 也会被剔除，避免 SpaceX 与 xAI 合并后大模型新闻串进航天日报。`macro_daily` 会先从当天金十和 RSS 中筛选宏观相关新闻；每日固定附加两类行情 evidence：
+`prepare_report_data.py` 会按 profile 的 `rss_categories` 过滤 RSS 与官方网页文章，避免地缘内容污染 AI 日报。RSS 池现有四类 category：`ai`(27 个源)、`geopolitics`(8)、`finance`(2)、`space`(10)；`official_web` 另登记 6 个官方实验室列表；四个日报都声明了 `rss_categories`，新增源只会进它声明的那一类。`space_daily` 额外用 `item_exclude_keywords` 做二次排噪——命中排除词（如 Grok / xAI / 大模型类）的条目即便来自航天 feed 也会被剔除，避免 SpaceX 与 xAI 合并后大模型新闻串进航天日报。`macro_daily` 会先从当天金十和 RSS 中筛选宏观相关新闻；每日固定附加两类行情 evidence：
 
 - **基础行情**（金十/Stooq/AV）：Brent、WTI、黄金、天然气、USDCNH、纳指期货等。
 - **位置富数据**（Yahoo）：美国 10Y / 5Y 国债收益率、DXY、VIX、BTC，以及核心估值锚——纳斯达克综合（^IXIC）与上证指数（000001.SS）。每个标的额外计算 52 周高低、距 52 周高 %、YTD、20/60 日均线、`pct_vs_ma20`，作为"市场相对位置"判断依据。
@@ -149,7 +150,7 @@ python scripts/enrich_targets.py --targets-file selected_targets.json
 
 - GitHub repo：README、repo metadata、语言占比、latest release、license、homepage 等。
 - Product Hunt：官网或产品页 title/meta/H1/H2/CTA/pricing/about/docs/API 等链接与正文片段。
-- Hacker News / RSS 外链：score/rank 等基础字段来自 `items.metadata_json`，脚本补充外链页面 title/meta/正文片段；若外链是 GitHub repo，Agent 应选择 `github_repo` target_type。
+- Hacker News / RSS / 官方实验室网页外链：score/rank 等基础字段来自 `items.metadata_json`，脚本补充外链页面 title/meta/正文片段；若外链是 GitHub repo，Agent 应选择 `github_repo` target_type。
 
 重复运行不会让数据膨胀；同一 `item_id + target_type + target_url` 会更新已有 enrichment。
 
@@ -292,9 +293,9 @@ python scripts/_shared/skill_runtime/runner.py --skill-root . run report.render-
 - **升级阶梯板**紧跟路径板：`escalation_rung` / `econ_war_rung` 两条 1-10 阶梯按路径行同款整行显示（行背景填充=档位进度、每 10% 一档刻度、隔日档位差 chip、近 16 期档位走势）。
 - **关键时间节点轴**挂在「主战线」之前：watchboard `next_nodes` 按日期铺在水平轴上，按影响渠道着色（战争路径/去升级/能源/市场/大国核/并行战线），同日节点自动分车道堆叠，悬停看完整名称与 affects。
 - **关键事件卡片**：战况速览的「今日边际变化」编号列表在浏览时升级为带序号的卡片（纯 view-time 装饰，JS 被拦截时退化为原列表）。
-- 三类图都是构建时静态 SVG/HTML（同 ai_daily 双轴图的理由），不靠运行时 JS；配置键 `path_board: true` 优先于旧的 `probability_chart` 小图，看板建成时小图自动跳过。
+- 三类图都是构建时静态 SVG/HTML（与 ai_daily 档位迁移带相同），不靠运行时 JS；配置键 `path_board: true` 优先于旧的 `probability_chart` 小图，看板建成时小图自动跳过。
 
-`ai_daily` 的渲染配置启用**两张双轴图**，同样只要把当天 watchboard 传进来（回写 state 之后再渲染，图才是今天的）：
+`ai_daily` 的渲染配置启用**档位迁移带**，需要把当天 watchboard 传进来（回写 state 之后再渲染，图才是今天的）：
 
 ```bash
 python scripts/_shared/skill_runtime/runner.py --skill-root . run report.render-html \
@@ -304,10 +305,9 @@ python scripts/_shared/skill_runtime/runner.py --skill-root . run report.render-
   --watchboard today_watchboard.json
 ```
 
-- **双轴定位图**挂在「一句话结论」段末：纵轴能力成熟度 × 横轴渗透度，坐标 = 档位 + 档内完成度（`graduation` / `five_asks`），矢量按 `links` 站到它服务的形态那一列、没挂钩的落进"未挂钩"带，`axis_objects` 里当天的对象高亮叠在上面。
 - **档位迁移带**挂在「待跟踪」之前：近 16 天每条矢量 / 形态的档位轨迹（`--history-days` 可调），标出进档、退档，以及**没结算就从 frame 里消失**的项——最后这类是台账异常，图注会点出来，看到就回去把 watchboard 补干净，不要在正文里另写交代段。
-- 两张图都是**构建时生成的静态 SVG**，不靠运行时 JS，所以 pushplus 推到微信、导出 PDF、邮件里照样看得见（这也是它们不走 `ChartHook` 的原因）。
-- 缺字段只退化不报错：没有 watchboard 就两张都不画；取不到 `report_state` 历史就只留定位图；没有 `graduation` 的矢量画在格子正中。
+- 图是**构建时生成的静态 SVG**，不靠运行时 JS，所以 pushplus 推到微信、导出 PDF、邮件里照样看得见（这也是它不走 `ChartHook` 的原因）。
+- 没有 watchboard 或可用的 `report_state` 历史就不画，不报错。
 
 渲染框架来自仓库通用 `shared/html_report`（随 `shared` bundle 同步到 `scripts/_shared/html_report/`），与 A 股各 skill 共用同一套主题与图表工具；新增样式主题只需在该目录 `themes/` 下放一个 CSS 文件。本 skill 的 HTML 视觉组件统一由内部数据适配层转成共享 `RenderPlan`：watchboard / report_state 先转为命名数据集，再由注册组件生成静态图和浏览器增强。新增或调整图形时先核对组件目录及参数契约，不在本 skill 另写自由 SVG/JS；`outputs.yaml`、六个 HTML output ID 与既有终端门禁不变。
 
@@ -323,7 +323,7 @@ python scripts/_shared/skill_runtime/runner.py --skill-root . run report.render-
 核心字段：
 
 - `date_key`：Asia/Shanghai 日期，格式 `YYYY-MM-DD`。
-- `source_type`：`jin10`、`github_trending`、`rss`、`product_hunt`、`hacker_news`、`polymarket`（自由 TEXT 值，无需 DDL）。
+- `source_type`：`jin10`、`github_trending`、`rss`、`official_web`、`product_hunt`、`hacker_news`、`polymarket`（自由 TEXT 值，无需 DDL）。
 - `source_name`：具体来源名称。
 - `published_at` / `fetched_at`：发布时间与抓取时间。
 - `title` / `content` / `url`：主要文本与链接。
@@ -393,7 +393,8 @@ python scripts/prepare_report_data.py --profile ai_daily --date today --include-
 - 重点候选 · 待验证：深挖后仍缺官方证据、真实可用性或独立复核的 S-candidate / A+ 在这里短写，明确阻断项和 24-72h 验证点；不得静默降成普通 A，也不得冒充已确认重点。
 - 纵轴 · 能力与技术演进：逐条矢量，实验室证据 + 开源证据并在一处，写档位（实验 / 收敛中 / 事实标准）+ 卡点；同一矢量 ≥2 证据才判收敛。
 - 横轴 · 渗透率：有没有新形态 / 新入口让更多人真用上（载体 / 用户段 / 自主度 / 真实使用信号 + 萌芽 / 早期采用 / 主流化档位）；没有就直说"今日无新渗透信号"。
-- 证据随正文走：不再单列「原始证据附录」。每个对象只在它唯一展开的位置——今日重点、纵轴、横轴或资本与政策——附上来源、热度 / 体量和可点击的原文链接；不要为了补附录再重复一次。
+- 工程经验与 Agent 架构演进：只收头部实验室一手工程内容，或带可核查 stars / forks / release / 提交数据且能说明机制的 GitHub 项目；PH 文案、媒体转述和未验证新品不得进入。按“痛点 → 机制 → 适用边界 → 代价”提炼经验，按单点观察 / 多源收敛 / 生产验证给架构方向分级，并回写 `frame.architecture_directions` 供下一期结算。
+- 证据随正文走：不再单列「原始证据附录」。每个对象只在它唯一展开的位置——今日重点、纵轴、横轴或资本与政策——附上来源、热度 / 体量和可点击的原文链接；工程经验与架构演进只做综合和指针，不要为了补附录再重复一次。
 - 横向对照与降噪仍作为 Agent 的后台分析步骤：用来校验供需、开源 vs 公司、中美错位，以及识别只有注意力热度的对象；不再单独展示成读者可见章节。最关键的关系级判断可收进「一句话结论」，被降级但仍值得登记的对象在对应正文板块留一句即可；与框架无关的低价值背景项只在后台保留。
 - 待跟踪：未来 24-72h 三栏观察（待印证矢量 / 待观察渗透 / 待发布动作）。watchboard 的结算与变更照常回写，但不在正文里展示。
 

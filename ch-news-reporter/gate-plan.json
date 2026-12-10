@@ -53,6 +53,13 @@
             ]
           },
           {
+            "key": "engineering_architecture",
+            "level": 2,
+            "patterns": [
+              "^工程经验与 Agent 架构演进$"
+            ]
+          },
+          {
             "key": "capital_policy",
             "level": 2,
             "patterns": [
@@ -68,7 +75,7 @@
           }
         ]
       },
-      "contract_version": "news/ai-daily/1.1.0",
+      "contract_version": "news/ai-daily/1.2.0",
       "features": [
         "evidence-backed",
         "preserve-source-text",
@@ -151,6 +158,13 @@
                 ]
               },
               {
+                "key": "engineering_architecture",
+                "level": 3,
+                "patterns": [
+                  "^工程经验与 Agent 架构演进$"
+                ]
+              },
+              {
                 "key": "capital_policy",
                 "level": 3,
                 "patterns": [
@@ -205,7 +219,7 @@
         },
         {
           "config": {
-            "expect_contract": "news/ai-daily/1.1.0",
+            "expect_contract": "news/ai-daily/1.2.0",
             "script": "scripts/_shared/html_report/render_check.py"
           },
           "id": "browser-attestation",
@@ -263,6 +277,13 @@
             ]
           },
           {
+            "key": "engineering_architecture",
+            "level": 2,
+            "patterns": [
+              "^工程经验与 Agent 架构演进$"
+            ]
+          },
+          {
             "key": "capital_policy",
             "level": 2,
             "patterns": [
@@ -278,7 +299,7 @@
           }
         ]
       },
-      "contract_version": "news/ai-daily/1.1.0",
+      "contract_version": "news/ai-daily/1.2.0",
       "features": [
         "evidence-backed"
       ],
@@ -351,6 +372,13 @@
                 "level": 2,
                 "patterns": [
                   "^横轴 · 渗透率$"
+                ]
+              },
+              {
+                "key": "engineering_architecture",
+                "level": 2,
+                "patterns": [
+                  "^工程经验与 Agent 架构演进$"
                 ]
               },
               {
@@ -2091,5 +2119,5 @@
   },
   "schema_version": 1,
   "skill": "ch-news-reporter",
-  "source_sha256": "de2b626f2dc4c3f42b32977f1f36867600bb242a182eb4322675c98a4d6ef611"
+  "source_sha256": "40f5596370c854d7bbda20d6667fb5cca5c17a51ece8d20bab1632c77d2e537d"
 }

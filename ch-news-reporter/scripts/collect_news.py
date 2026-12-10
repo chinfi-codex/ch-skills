@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Iterator
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode, urljoin, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
 import feedparser
@@ -43,6 +43,7 @@ COLLECTOR_SOURCE_TYPE = {
     "jin10": "jin10",
     "github": "github_trending",
     "rss": "rss",
+    "official_web": "official_web",
     "product_hunt": "product_hunt",
     "hacker_news": "hacker_news",
     "polymarket": "polymarket",
@@ -121,7 +122,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Collect Jin10, GitHub Trending, Product Hunt, Hacker News, "
-            "Polymarket, and RSS into SQLite."
+            "Polymarket, RSS, and official lab websites into SQLite."
         )
     )
     parser.add_argument("--date", default="today", help="today or YYYY-MM-DD.")
@@ -140,6 +141,7 @@ def parse_args() -> argparse.Namespace:
             "jin10",
             "github",
             "rss",
+            "official_web",
             "product_hunt",
             "hacker_news",
             "polymarket",
@@ -1369,6 +1371,226 @@ def load_collect_min_rows(config_path: Path) -> dict[str, int]:
     return thresholds
 
 
+def load_official_web_sources(config_path: Path) -> list[dict[str, Any]]:
+    if not config_path.exists():
+        return []
+    payload = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    sources = payload.get("official_web", [])
+    return [source for source in sources if source.get("enabled", True)]
+
+
+def normalize_official_url(base_url: str, href: str) -> str:
+    absolute = urljoin(base_url, href.strip())
+    parts = urlsplit(absolute)
+    path = quote(parts.path, safe="/%:@!$&'()*+,;=-._~")
+    return urlunsplit((parts.scheme, parts.netloc, path, "", ""))
+
+
+def listing_date_hint(anchor: Any) -> str | None:
+    text = " ".join(anchor.get_text(" ", strip=True).split())
+    match = re.search(r"(?<!\d)(20\d{2})[./-](\d{1,2})[./-](\d{1,2})(?!\d)", text)
+    if not match:
+        match = re.search(r"(?<!\d)(20\d{2})年(\d{1,2})月(\d{1,2})日?", text)
+    if not match:
+        return None
+    year, month, day = (int(part) for part in match.groups())
+    try:
+        return datetime(year, month, day).date().isoformat()
+    except ValueError:
+        return None
+
+
+def official_article_links(source: dict[str, Any], timeout: int) -> list[dict[str, Any]]:
+    listing_url = str(source["url"])
+    html = http_utils.fetch_text(listing_url, timeout=timeout, family="official_web")
+    soup = BeautifulSoup(html, "html.parser")
+    pattern = re.compile(str(source["article_pattern"]))
+    links: dict[str, dict[str, Any]] = {}
+    for anchor in soup.find_all("a", href=True):
+        url = normalize_official_url(listing_url, str(anchor["href"]))
+        if not pattern.fullmatch(url):
+            continue
+        label = " ".join(anchor.get_text(" ", strip=True).split())
+        hint = listing_date_hint(anchor)
+        if url in links:
+            if len(label) > len(links[url]["label"]):
+                links[url]["label"] = label
+            if hint:
+                links[url]["published_hint"] = hint
+            continue
+        links[url] = {
+            "url": url,
+            "label": label,
+            "published_hint": hint,
+        }
+    max_articles = int(source.get("max_articles") or 20)
+    return list(links.values())[:max_articles]
+
+
+def json_field(value: Any, field: str) -> Any:
+    if isinstance(value, dict):
+        if value.get(field):
+            return value[field]
+        for child in value.values():
+            found = json_field(child, field)
+            if found:
+                return found
+    elif isinstance(value, list):
+        for child in value:
+            found = json_field(child, field)
+            if found:
+                return found
+    return None
+
+
+def article_meta_content(soup: BeautifulSoup, names: set[str]) -> str:
+    for meta in soup.find_all("meta"):
+        key = str(meta.get("property") or meta.get("name") or meta.get("itemprop") or "")
+        if key.lower() in names and meta.get("content"):
+            return str(meta["content"]).strip()
+    return ""
+
+
+def parse_official_article(
+    html: str, link: dict[str, Any], source: dict[str, Any]
+) -> NewsItem | None:
+    soup = BeautifulSoup(html, "html.parser")
+    title = article_meta_content(soup, {"og:title", "twitter:title"})
+    if not title and soup.title:
+        title = soup.title.get_text(" ", strip=True)
+    title = title or str(link.get("label") or "").strip()
+    description = article_meta_content(soup, {"description", "og:description", "twitter:description"})
+    if source.get("title_from_description") and description:
+        title = description
+    published = article_meta_content(
+        soup,
+        {"article:published_time", "datepublished", "publishdate", "publish-date", "date"},
+    )
+    date_field = "datePublished" if published else ""
+    if not published:
+        for script in soup.find_all("script", type="application/ld+json"):
+            try:
+                payload = json.loads(script.string or script.get_text() or "")
+            except (TypeError, ValueError):
+                continue
+            published = str(json_field(payload, "datePublished") or "")
+            if published:
+                date_field = "datePublished"
+                break
+    if not published:
+        time_node = soup.find("time", datetime=True)
+        published = str(time_node.get("datetime") or "") if time_node else ""
+        date_field = "time" if published else ""
+    if not published and link.get("published_hint"):
+        published = str(link["published_hint"])
+        date_field = "listingDate"
+    if not published and source.get("date_fallback") == "dateModified":
+        published = article_meta_content(soup, {"article:modified_time", "datemodified"})
+        if not published:
+            for script in soup.find_all("script", type="application/ld+json"):
+                try:
+                    payload = json.loads(script.string or script.get_text() or "")
+                except (TypeError, ValueError):
+                    continue
+                published = str(json_field(payload, "dateModified") or "")
+                if published:
+                    break
+        date_field = "dateModified" if published else ""
+    published_dt = parse_any_datetime(published)
+    if not title or not published_dt:
+        return None
+    source_name = str(source.get("name") or source["url"])
+    category = str(source.get("category") or "ai")
+    return NewsItem(
+        source_type="official_web",
+        source_name=source_name,
+        published_at=iso_in_shanghai(published_dt),
+        title=title,
+        content=description or str(link.get("label") or title),
+        url=str(link["url"]),
+        author=source_name,
+        tags=[category, "official", "lab"],
+        metadata={
+            "category": category,
+            "official": True,
+            "listing_url": str(source["url"]),
+            "published_hint": link.get("published_hint"),
+            "date_field": date_field,
+        },
+        raw={"listing_url": str(source["url"]), "published_at": published},
+    )
+
+
+def official_web_error(
+    source: dict[str, Any], url: str, message: str, error_type: str | None = None
+) -> NewsItem:
+    metadata = {
+        "error": True,
+        "category": source.get("category"),
+    }
+    if error_type:
+        metadata["error_type"] = error_type
+    return NewsItem(
+        source_type="error",
+        source_name=f"official_web:{source.get('name') or source.get('url')}",
+        published_at=None,
+        title="Official website collection failed",
+        content=message,
+        url=url,
+        metadata=metadata,
+    )
+
+
+def collect_official_web_source(
+    source: dict[str, Any], timeout: int, limit: int | None, date_key: str
+) -> list[NewsItem]:
+    selected = dict(source)
+    if limit is not None:
+        selected["max_articles"] = limit
+    try:
+        links = official_article_links(selected, timeout)
+    except Exception as exc:
+        return [official_web_error(source, str(source["url"]), str(exc))]
+    items: list[NewsItem] = []
+    for link in links:
+        try:
+            html = http_utils.fetch_text(link["url"], timeout=timeout, family="official_web")
+            item = parse_official_article(html, link, source)
+        except Exception as exc:
+            items.append(official_web_error(source, link["url"], str(exc)))
+            continue
+        if item is None:
+            items.append(official_web_error(
+                source, link["url"], "article has no parseable title or publication date",
+                "missing_article_fields",
+            ))
+        else:
+            items.append(item)
+    today_count = sum(
+        item.source_type == "official_web" and item_date_key(item, date_key) == date_key
+        for item in items
+    )
+    if not today_count and not any(item.source_type == "error" for item in items):
+        items.append(official_web_error(
+            source, str(source["url"]), f"website fetched OK but 0 articles for {date_key}",
+            "feed_empty",
+        ))
+    return items
+
+
+def collect_official_web(
+    config_path: Path, timeout: int, limit: int | None, date_key: str
+) -> list[NewsItem]:
+    sources = load_official_web_sources(config_path)
+    http_utils.configure_limiter("official_web", rate_per_sec=2.0, burst=2)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(
+            lambda source: collect_official_web_source(source, timeout, limit, date_key),
+            sources,
+        ))
+    return [item for source_items in results for item in source_items]
+
+
 def collect_rss(
     config_path: Path, timeout: int, limit: int | None, date_key: str
 ) -> list[NewsItem]:
@@ -1481,6 +1703,9 @@ def collect_sources(
         ),
         "github": lambda: collect_github_trending(session, args.timeout, args.limit),
         "rss": lambda: collect_rss(Path(args.config), args.timeout, args.limit, date_key),
+        "official_web": lambda: collect_official_web(
+            Path(args.config), args.timeout, args.limit, date_key
+        ),
         "product_hunt": lambda: collect_product_hunt(
             session, args.timeout, args.limit, date_key
         ),

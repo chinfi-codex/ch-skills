@@ -6,7 +6,7 @@ outputs:
     type: markdown
     terminal_capability: report.finalize-markdown
     path_glob: reports/ai_daily_[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].md
-    contract_version: news/ai-daily/1.1.0
+    contract_version: news/ai-daily/1.2.0
     gate_policy: hard
     features: [evidence-backed]
     contract: &ai_contract
@@ -27,6 +27,7 @@ outputs:
         - {key: candidates, patterns: ['^重点候选 · 待验证$'], level: 2, required: false}
         - {key: capability_axis, patterns: ['^纵轴 · 能力与技术演进$'], level: 2}
         - {key: adoption_axis, patterns: ['^横轴 · 渗透率$'], level: 2}
+        - {key: engineering_architecture, patterns: ['^工程经验与 Agent 架构演进$'], level: 2}
         - {key: capital_policy, patterns: ['^资本与政策$'], level: 2}
         - {key: tracking, patterns: ['^待跟踪$'], level: 2}
     validators: &citation_gate
@@ -39,7 +40,7 @@ outputs:
     terminal_capability: report.render-html
     path_glob: reports/ai_daily_[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].html
     source_output: ai-daily-markdown
-    contract_version: news/ai-daily/1.1.0
+    contract_version: news/ai-daily/1.2.0
     gate_policy: hard
     features: [evidence-backed, preserve-source-text, browser-attestation]
     contract:

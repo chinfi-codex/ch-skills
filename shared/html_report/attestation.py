@@ -33,7 +33,7 @@ to draw it is a plain bug with no legitimate cause.
 
 from __future__ import annotations
 
-import json
+from .safe_json import safe_json_for_script
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -111,7 +111,7 @@ class RenderManifest:
 
 
 def manifest_script(manifest: RenderManifest) -> str:
-    payload = json.dumps(manifest.to_json(), ensure_ascii=False).replace("</", "<\\/")
+    payload = safe_json_for_script(manifest.to_json())
     return f'<script id="render-manifest" type="application/json">{payload}</script>'
 
 

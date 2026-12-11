@@ -275,6 +275,8 @@ class HtmlReportBuilder:
 
     def render(self, markdown_text: str, *, validate: bool = True) -> str:
         body_html = render_markdown(markdown_text)
+        chart_envelope = {hook.name: hook.payload for hook in self._hooks}
+        chart_json = safe_json_for_script(chart_envelope)
         manifest_block = ""
         runtime_block = ""
         finalize_block = ""
@@ -284,7 +286,7 @@ class HtmlReportBuilder:
             body_html, self._sections = self.contract.stamp(body_html)
             manifest = RenderManifest(
                 contract_version=self.contract.version,
-                build_id=self._build_fingerprint(markdown_text),
+                build_id=self._build_fingerprint(markdown_text, chart_json),
                 sections=[spec.key for spec in self.contract.sections],
                 hooks=self._expectations,
                 content_contract=self.contract_audit,
@@ -297,14 +299,12 @@ class HtmlReportBuilder:
             finalize_block = f"<script>{FINALIZE_RUNTIME_JS}</script>\n"
         if self._figures:
             body_html = insert_figures(body_html, self._figures)
-        chart_envelope = {hook.name: hook.payload for hook in self._hooks}
-        chart_json = safe_json_for_script(chart_envelope)
         component_manifest_block = ""
         component_runtime_block = ""
         if self._components or self._component_decorations or self._component_compositions:
             component_manifest = {
                 "plan_version": "html-report-components/1",
-                "build_id": self._build_fingerprint(markdown_text),
+                "build_id": self._build_fingerprint(markdown_text, chart_json),
                 "components": self._components + self._component_decorations,
                 "composed": self._component_compositions,
             }
@@ -377,11 +377,10 @@ class HtmlReportBuilder:
         """Sections resolved by the last :meth:`render` call."""
         return dict(self._sections)
 
-    def _build_fingerprint(self, markdown_text: str) -> str:
+    def _build_fingerprint(self, markdown_text: str, hook_content: str) -> str:
         figure_content = "\n".join(
             figure.block_html() + figure.css for figure in self._figures
         )
-        hook_content = safe_json_for_script({hook.name: hook.payload for hook in self._hooks})
         content = "\n".join((markdown_text, self.theme, figure_content, hook_content, *self._render_plan_fingerprints))
         digest = hashlib.sha256(content.encode("utf-8")).hexdigest()[:8]
         return f"{self.build_id}-{digest}"

@@ -89,7 +89,10 @@ class PillDecoration:
             "    if (!trimmed || td.children.length > 0) return;\n"
             "    for (const rule of pillRules) {\n"
             "      if (rule.re.test(trimmed)) {\n"
-            '        td.innerHTML = `<span class="${rule.cls}">${trimmed}</span>`;\n'
+            '        const span = document.createElement("span");\n'
+            '        span.className = rule.cls;\n'
+            '        span.textContent = trimmed;\n'
+            '        td.replaceChildren(span);\n'
             "        return;\n"
             "      }\n"
             "    }\n"
@@ -130,8 +133,10 @@ __NUMBERED_BLOCK__
     if (collectTags.includes(cur.tagName) && txt && !/^-{3,}$/.test(txt)) {
       cur.classList.add("summary-body");
       collected.push(cur);
-    } else {
+    } else if (cur.tagName === "P" && /^-{3,}$/.test(txt)) {
       cur.remove();
+    } else {
+      break;
     }
     cur = next;
   }
@@ -146,10 +151,26 @@ __NUMBERED_BLOCK__
   summaryH.replaceWith(card);
 
   collected.forEach(p => {
-    let h = p.innerHTML.replace(/([+\-])(\d+(?:\.\d+)?)(__UNITS__)/g,
-      (_, sign, num, unit) => `<span class="${sign === "+" ? "num-pos" : "num-neg"}">${sign}${num}${unit}</span>`);
-__KEYWORD_BLOCK__
-    p.innerHTML = h;
+    const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(node => {
+      const pattern = /([+\-])\d+(?:\.\d+)?(?:__UNITS__)__KEYWORD_BLOCK__/g;
+      const fragment = document.createDocumentFragment();
+      let end = 0;
+      for (const match of node.data.matchAll(pattern)) {
+        fragment.append(node.data.slice(end, match.index));
+        const span = document.createElement("span");
+        span.className = match[1] ? (match[1] === "+" ? "num-pos" : "num-neg") : "kw";
+        span.textContent = match[0];
+        fragment.append(span);
+        end = match.index + match[0].length;
+      }
+      if (end) {
+        fragment.append(node.data.slice(end));
+        node.replaceWith(fragment);
+      }
+    });
   });
 })();"""
 
@@ -193,11 +214,7 @@ class HeroDecoration:
             if self.stop_at_numbered
             else ""
         )
-        keyword = (
-                f"    h = h.replace(/({_js_regex_source(self.keyword_pattern)})/g, '<span class=\"kw\">$1</span>');"
-            if self.keyword_pattern
-            else ""
-        )
+        keyword = f"|(?:{_js_regex_source(self.keyword_pattern)})" if self.keyword_pattern else ""
         if self.stop_mode == "section":
             stoplevel = "Number(summaryH.tagName.slice(1))"
         elif self.stop_mode == "any_heading":

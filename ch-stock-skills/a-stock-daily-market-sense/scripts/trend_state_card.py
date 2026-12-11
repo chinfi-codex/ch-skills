@@ -169,7 +169,7 @@ class DayRow:
     break_days: int = 0
     margin_neg_days: int = 0
     margin_neg_cum_yi: float = 0.0
-    margin_neg_cum_bp: float = 0.0
+    margin_neg_cum_bp: Optional[float] = None
     shrink: bool = False
     shrink_days: int = 0
     big_up: bool = False
@@ -189,7 +189,7 @@ class DayRow:
 def _has_column(conn, table: str, column: str) -> bool:
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT 1 FROM information_schema.columns WHERE table_name = %s AND column_name = %s",
+            "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = %s AND column_name = %s",
             (table, column),
         )
         return cur.fetchone() is not None
@@ -199,27 +199,22 @@ def fetch_margin_balance(conn, start: date, end: date) -> Dict[date, float]:
     """从 stock_margin 取按交易日汇总的融资余额（亿元），用于把净买入归一成 bp。
 
     stock_margin 是按真实交易日存的分交易所明细，比 market_history 那一列干净：
-    后者的滞后口径历史上并不稳定。分交易所分批发布的日期（交易所数少于窗口众数）
-    汇总口径不全，直接剔除。
+    后者的滞后口径历史上并不稳定。只采纳当日应覆盖的交易所均已发布余额的日期。
     """
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT trade_date, COUNT(DISTINCT exchange_id) AS n, SUM(rzye) AS rzye
+            SELECT trade_date, SUM(rzye) AS rzye
             FROM stock_margin
-            WHERE trade_date >= %s AND trade_date <= %s AND rzye IS NOT NULL
+            WHERE trade_date >= %s AND trade_date < %s AND rzye IS NOT NULL
             GROUP BY trade_date
+            HAVING BOOL_OR(exchange_id = 'SSE') AND BOOL_OR(exchange_id = 'SZSE')
+              AND (trade_date < DATE '2023-02-13' OR BOOL_OR(exchange_id = 'BSE'))
             """,
-            (start, end),
+            (start - timedelta(days=14), end),
         )
         rows = cur.fetchall()
-    if not rows:
-        return {}
-    counts: Dict[int, int] = {}
-    for _, n, _rzye in rows:
-        counts[int(n)] = counts.get(int(n), 0) + 1
-    expected = max(counts, key=lambda k: counts[k])
-    return {r[0]: float(r[2]) / 1e8 for r in rows if int(r[1]) == expected and r[2] is not None}
+    return {d: float(balance) / 1e8 for d, balance in rows}
 
 
 def compute_thresholds(series: List[Dict[str, Any]]) -> Dict[date, Dict[str, float]]:
@@ -235,26 +230,19 @@ def compute_thresholds(series: List[Dict[str, Any]]) -> Dict[date, Dict[str, flo
     df = pd.DataFrame(series)
     out: Dict[date, Dict[str, float]] = {}
 
-    def roll(col: str, q: float, fallback: float) -> "pd.Series":
-        if col not in df.columns:
-            return pd.Series([fallback] * len(df))
-        s = df[col].rolling(BASELINE_WINDOW, min_periods=BASELINE_MIN_PERIODS).quantile(q)
-        return s.fillna(fallback)
+    def roll(col, q):
+        values = df.get(col, pd.Series(float("nan"), index=df.index))
+        return values.rolling(BASELINE_WINDOW, min_periods=BASELINE_MIN_PERIODS).quantile(q)
 
-    bigup = roll("rise_share", BIGUP_RISE_Q, BIGUP_RISE_SHARE)
-    has_bp = "margin_bp" in df.columns and df["margin_bp"].notna().sum() >= BASELINE_MIN_PERIODS
-    if has_bp:
-        qc = roll("margin_bp", QC_MARGIN_Q, QC_MARGIN_BP)
-        div = roll("margin_bp", DIV_MARGIN_Q, DIV_MARGIN_BP)
-    else:
-        qc = pd.Series([QC_MARGIN_BP] * len(df))
-        div = pd.Series([DIV_MARGIN_BP] * len(df))
-    source = "rolling_quantile" if len(df) >= BASELINE_MIN_PERIODS else "fixed_fallback"
-    for i, d in enumerate(df["d"]):
+    for d, bigup, qc, div in zip(df["d"], roll("rise_share", BIGUP_RISE_Q),
+                                 roll("margin_bp", QC_MARGIN_Q), roll("margin_bp", DIV_MARGIN_Q)):
+        has_bp = pd.notna(qc)
+        valid = int(has_bp) + int(pd.notna(bigup))
+        source = ("fixed_fallback", "mixed", "rolling_quantile")[valid]
         out[d] = {
-            "bigup_rise_share": float(bigup.iloc[i]),
-            "qc_margin_bp": float(qc.iloc[i]),
-            "div_margin_bp": float(div.iloc[i]),
+            "bigup_rise_share": float(bigup) if pd.notna(bigup) else BIGUP_RISE_SHARE,
+            "qc_margin_bp": float(qc) if has_bp else QC_MARGIN_BP,
+            "div_margin_bp": float(div) if has_bp else DIV_MARGIN_BP,
             "panic_limit_down_share": PANIC_LIMIT_DOWN_SHARE,
             "ice_exit_limit_down_share": ICE_EXIT_LIMIT_DOWN_SHARE,
             "div_rise_share": DIV_RISE_SHARE,
@@ -268,37 +256,11 @@ def compute_thresholds(series: List[Dict[str, Any]]) -> Dict[date, Dict[str, flo
 def fetch_baseline_series(conn, boundary_exclusive: date) -> List[Dict[str, Any]]:
     """滚动分位的基准序列：只取原始读数，不做连续性截断（缺口不影响分位）。"""
     start = boundary_exclusive - timedelta(days=BASELINE_CAL_DAYS)
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT date, rise, fall, flat, margin_net_buy
-            FROM market_history
-            WHERE date >= %s AND date < %s
-            ORDER BY date
-            """,
-            (start, boundary_exclusive),
-        )
-        rows = cur.fetchall()
-    balance = fetch_margin_balance(conn, start, boundary_exclusive)
-    # market_history 第 d 行的融资描述前一交易日，余额也要按同一天对齐
-    dates = [r[0] for r in rows]
-    prev_of = {d: dates[i - 1] for i, d in enumerate(dates) if i > 0}
-    series: List[Dict[str, Any]] = []
-    for r in rows:
-        d, rise, fall, flat, margin = r
-        total = (rise or 0) + (fall or 0) + (flat or 0)
-        item: Dict[str, Any] = {"d": d, "rise_share": (rise or 0) / total if total else None}
-        rzye = balance.get(prev_of.get(d))
-        if margin is not None and rzye:
-            item["margin_bp"] = float(margin) / 1e8 / rzye * 1e4
-        series.append(item)
-    return series
+    return _baseline_series(_market_rows(conn, start, boundary_exclusive),
+                            fetch_margin_balance(conn, start, boundary_exclusive))
 
 
-def fetch(conn, boundary_exclusive: date, lookback_cal_days: int = 240) -> Tuple[List[DayRow], List[date]]:
-    """返回 (days, gaps)。gaps 是位于最后可用日之前、因缺量额/融资/指数数据
-    被剔除的交易日；存在缺口时 days 已截断为最后缺口之后的干净连续段。"""
-    start = boundary_exclusive - timedelta(days=lookback_cal_days)
+def _market_rows(conn, start, boundary_exclusive):
     has_margin_date = _has_column(conn, "market_history", "margin_data_date")
     margin_date_col = "margin_data_date" if has_margin_date else "NULL::date AS margin_data_date"
     with conn.cursor() as cur:
@@ -312,9 +274,40 @@ def fetch(conn, boundary_exclusive: date, lookback_cal_days: int = 240) -> Tuple
             """,
             (start, boundary_exclusive),
         )
+        return cur.fetchall()
+
+
+def _baseline_series(rows, balance):
+    # market_history 第 d 行的融资描述前一交易日，余额也要按同一天对齐
+    dates = [r[0] for r in rows]
+    prev_of = {d: dates[i - 1] for i, d in enumerate(dates) if i > 0}
+    series: List[Dict[str, Any]] = []
+    for r in rows:
+        d, rise, fall, _, _, _, margin, flat, margin_date = r
+        total = (rise or 0) + (fall or 0) + (flat or 0)
+        item: Dict[str, Any] = {"d": d, "rise_share": (rise or 0) / total if total else None}
+        rzye = balance.get(margin_date or prev_of.get(d))
+        if margin is not None and rzye:
+            item["margin_bp"] = float(margin) / 1e8 / rzye * 1e4
+        series.append(item)
+    return series
+
+
+def fetch(conn, boundary_exclusive: date, lookback_cal_days: int = 240) -> Tuple[List[DayRow], List[date]]:
+    """返回 (days, gaps)。gaps 是位于最后可用日之前、因缺量额/融资/指数数据
+    被剔除的交易日；存在缺口时 days 已截断为最后缺口之后的干净连续段。"""
+    start = boundary_exclusive - timedelta(days=lookback_cal_days)
+    history_start = min(start, boundary_exclusive - timedelta(days=BASELINE_CAL_DAYS))
+    rows = _market_rows(conn, history_start, boundary_exclusive)
+    balance = fetch_margin_balance(conn, history_start, boundary_exclusive)
+    baseline = _baseline_series(rows, balance)
+    previous = {r[0]: p[0] for p, r in zip(rows, rows[1:])}
+    with conn.cursor() as cur:
         all_mh_dates: List[date] = []
         mh = {}
-        for r in cur.fetchall():
+        for r in rows:
+            if r[0] < start:
+                continue
             all_mh_dates.append(r[0])
             if r[5] is not None and r[6] is not None:
                 mh[r[0]] = r
@@ -322,7 +315,7 @@ def fetch(conn, boundary_exclusive: date, lookback_cal_days: int = 240) -> Tuple
             """
             SELECT ts_code, trade_date, close, pct_chg
             FROM stock_index_daily
-            WHERE trade_date >= %s AND trade_date < %s AND ts_code = ANY(%s)
+            WHERE trade_date >= %s AND trade_date < %s AND ts_code = ANY(%s) AND close IS NOT NULL
             ORDER BY trade_date
             """,
             (start, boundary_exclusive, list(INDEXES)),
@@ -344,8 +337,7 @@ def fetch(conn, boundary_exclusive: date, lookback_cal_days: int = 240) -> Tuple
                 "high20": len(window) == 20 and close >= max(window),
             }
 
-    thresholds = compute_thresholds(fetch_baseline_series(conn, boundary_exclusive))
-    balance = fetch_margin_balance(conn, start, boundary_exclusive)
+    thresholds = compute_thresholds(baseline)
 
     days: List[DayRow] = []
     dates = sorted(d for d in mh if d in idx_by_day and all(ts in idx_by_day[d] for ts in TREND_PAIR))
@@ -367,7 +359,7 @@ def fetch(conn, boundary_exclusive: date, lookback_cal_days: int = 240) -> Tuple
                 row.idx_pct[ts] = info[ts]["pct"]
                 row.idx_high20[ts] = info[ts]["high20"]
         # 融资数据日优先读显式落库的列；老行没有这一列时才退回"前一交易日"的推断
-        row.margin_data_date = margin_date or (days[-1].d if days else None)
+        row.margin_data_date = margin_date or previous.get(d)
         rzye = balance.get(row.margin_data_date)
         if rzye:
             row.margin_bp = row.margin_yi / rzye * 1e4
@@ -393,6 +385,11 @@ def fetch(conn, boundary_exclusive: date, lookback_cal_days: int = 240) -> Tuple
         amounts = [r.amount_qianyuan for r in days]
         for i, r in enumerate(days):
             r.amt_ma20_prev = sum(amounts[i - 20:i]) / 20 if i >= 20 else None
+            for ts, close in r.idx_close.items():
+                window = [x.idx_close.get(ts) for x in days[max(0, i - 19):i + 1]]
+                full = len(window) == 20 and None not in window
+                r.idx_ma20[ts] = sum(window) / 20 if full else None
+                r.idx_high20[ts] = full and close >= max(window)
     return days, gaps
 
 
@@ -447,10 +444,9 @@ def derive(days: List[DayRow]) -> None:
         if r.margin_yi < 0:
             r.margin_neg_days = (prev.margin_neg_days + 1) if prev and prev.margin_neg_days else 1
             r.margin_neg_cum_yi = (prev.margin_neg_cum_yi if prev and prev.margin_neg_days else 0.0) + r.margin_yi
-            r.margin_neg_cum_bp = (
-                (prev.margin_neg_cum_bp if prev and prev.margin_neg_days else 0.0)
-                + (r.margin_bp if r.margin_bp is not None else 0.0)
-            )
+            prior_bp = prev.margin_neg_cum_bp if prev and prev.margin_neg_days else 0.0
+            r.margin_neg_cum_bp = (prior_bp + r.margin_bp
+                                   if prior_bp is not None and r.margin_bp is not None else None)
         else:
             r.margin_neg_days = 0
             r.margin_neg_cum_yi = 0.0
@@ -464,12 +460,13 @@ def derive(days: List[DayRow]) -> None:
         weak_volume = r.amt_ma20_prev is not None and r.amount_qianyuan < r.amt_ma20_prev
         # 融资腿（T-1 滞后）在恐慌次日失真：跌停占比 ≥PANIC 的次日，融资读数反映的是
         # 恐慌日本身，近乎自动触发，此时只按量能腿判定反弹戳
-        panic_yesterday = prev is not None and is_panic(prev)
+        margin_is_lagged = r.margin_data_date is None or r.margin_data_date < r.d
+        panic_yesterday = prev is not None and is_panic(prev) and margin_is_lagged
         margin_leg = _margin_below(r, r.thr["qc_margin_bp"]) and not panic_yesterday
         r.rebound_stamp = r.big_up and (weak_volume or margin_leg)
 
         new_high = any(r.idx_high20.get(ts) for ts in INDEXES)
-        r.divergence = new_high and (
+        r.divergence = r.total > 0 and new_high and (
             r.rise_share < r.thr["div_rise_share"] or _margin_below(r, r.thr["div_margin_bp"])
         )
         r.div_count10 = sum(1 for x in days[max(0, i - DIV_WINDOW + 1): i + 1] if x.divergence)
@@ -478,7 +475,7 @@ def derive(days: List[DayRow]) -> None:
         if r.break_days >= BREAK_DAYS:
             groups.append("破位")
         margin_cum_hit = (
-            r.margin_neg_cum_bp <= r.thr["margin_neg_cum_bp"] if r.margin_bp is not None
+            r.margin_neg_cum_bp <= r.thr["margin_neg_cum_bp"] if r.margin_neg_cum_bp is not None
             else r.margin_neg_cum_yi <= MARGIN_NEG_CUM_YI
         )
         if r.margin_neg_days >= MARGIN_NEG_DAYS or margin_cum_hit:
@@ -502,7 +499,8 @@ def retreat_tier(r: DayRow, prev_state: str) -> str:
     if len(r.groups_hit) < 3:
         return "退潮"
     breadth_reversal = r.rise > r.fall and r.limit_up > r.limit_down
-    if "融资" in r.groups_hit and prev_state != "深度退潮" and breadth_reversal:
+    margin_is_lagged = r.margin_data_date is None or r.margin_data_date < r.d
+    if margin_is_lagged and "融资" in r.groups_hit and prev_state != "深度退潮" and breadth_reversal:
         r.deep_escalation_deferred = True
         margin_day = r.margin_data_date.strftime("%m-%d") if r.margin_data_date else "前一交易日"
         r.state_note = (
@@ -552,14 +550,6 @@ def run_state_machine(days: List[DayRow]) -> None:
                         state = retreat_tier(r, state)
                 else:
                     state = retreat_tier(r, state)
-                r.exit_progress = (
-                    f"融资转正 {'2/2' if margin_pos_2d else ('1/2' if r.margin_yi > 0 else '0/2')}｜"
-                    f"收复20日线 {'✓' if above_both else '✗'}｜量能≥20日均 {'✓' if vol_ok else '✗'}"
-                    + ("｜本日盖派发反弹戳，解除进度清零" if r.rebound_stamp else "")
-                    + (f"｜冰点维持：跌停占比 {100*r.limit_down_share:.2f}%"
-                       f"（解除须 <{100*ice_exit_share:.1f}% 且涨>跌）"
-                       if state == "冰点" else "")
-                )
         elif panic or len(r.groups_hit) >= 2:
             # 恐慌日（跌停占比 ≥ 阈值）当日直进退潮梯队：闪崩日常放量、
             # 融资 T-1 滞后，三组难以当日凑够两组，恐慌单独构成退潮入口；
@@ -570,7 +560,7 @@ def run_state_machine(days: List[DayRow]) -> None:
                 if x is None:
                     return False
                 cum_hit = (
-                    x.margin_neg_cum_bp <= x.thr["margin_neg_cum_bp"] if x.margin_bp is not None
+                    x.margin_neg_cum_bp <= x.thr["margin_neg_cum_bp"] if x.margin_neg_cum_bp is not None
                     else x.margin_neg_cum_yi <= MARGIN_NEG_CUM_YI
                 )
                 # 与「融资」组口径一致：连负天数或连负累计额任一触发
@@ -591,6 +581,15 @@ def run_state_machine(days: List[DayRow]) -> None:
                     above_both and vol_ok and margin_pos_2d and r.rise > r.fall
                 )
                 state = "进攻" if attack_ok else "标准"
+        if state in ("退潮", "深度退潮", "冰点"):
+            r.exit_progress = (
+                f"融资转正 {'2/2' if margin_pos_2d else ('1/2' if r.margin_yi > 0 else '0/2')}｜"
+                f"收复20日线 {'✓' if above_both else '✗'}｜量能≥20日均 {'✓' if vol_ok else '✗'}"
+                + ("｜本日盖派发反弹戳，解除进度清零" if r.rebound_stamp else "")
+                + (f"｜冰点维持：跌停占比 {100*r.limit_down_share:.2f}%"
+                   f"（解除须 <{100*ice_exit_share:.1f}% 且涨>跌）"
+                   if state == "冰点" else "")
+            )
         r.state = state
 
         # 相位修饰（仅退潮/深度退潮）：主档保持迟滞，相位承载边际方向。
@@ -619,7 +618,7 @@ def run_state_machine(days: List[DayRow]) -> None:
             margin_day = r.margin_data_date.strftime("%m-%d") if r.margin_data_date else "T-1"
             for hit, label in (
                 (r.rise > r.fall, "广度转正"),
-                (gap_narrowing, "20日线缺口收窄"),
+                (gap_narrowing and r.break_days != 1, "20日线缺口收窄"),
                 (vol_recovered, "量能站回20日均九成"),
                 (ld_easing, "跌停收敛"),
                 (r.margin_yi > 0, f"融资转正（{margin_day}）"),
@@ -689,7 +688,7 @@ def build_block(asof: Optional[str] = None) -> Dict[str, Any]:
             "break_days": ref.break_days,
             "margin_neg_days": ref.margin_neg_days,
             "margin_neg_cum_yi": round(ref.margin_neg_cum_yi, 1),
-            "margin_neg_cum_bp": round(ref.margin_neg_cum_bp, 1) if ref.margin_bp is not None else None,
+            "margin_neg_cum_bp": round(ref.margin_neg_cum_bp, 1) if ref.margin_neg_cum_bp is not None else None,
             "shrink_days": ref.shrink_days,
             "rebound_stamp": ref.rebound_stamp,
             "div_count10": ref.div_count10,

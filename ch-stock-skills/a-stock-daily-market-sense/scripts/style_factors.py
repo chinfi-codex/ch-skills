@@ -203,7 +203,7 @@ def _iso(ts: pd.Timestamp) -> str:
 
 
 def _to_calendar(trade_dates: Iterable[str]) -> pd.DatetimeIndex:
-    return pd.DatetimeIndex(pd.to_datetime(sorted({str(d) for d in trade_dates}), format="%Y%m%d"))
+    return pd.DatetimeIndex(pd.to_datetime(sorted({str(d).replace('-', '') for d in trade_dates}), format="%Y%m%d"))
 
 
 # --------------------------------------------------------------------------- #
@@ -236,18 +236,25 @@ def validate_series(
         qa["error"] = "duplicate dates"
         return None, qa
     series = pd.to_numeric(df.set_index("trade_date")["close"], errors="coerce").astype(float).sort_index()
-    if series.isna().any() or (series <= 0).any():
+    if (~np.isfinite(series)).any() or (series <= 0).any():
         qa["error"] = "invalid prices (NaN or non-positive close)"
         return None, qa
 
     start, end = series.index.min(), series.index.max()
-    qa.update({"start": _iso(start), "end": _iso(end), "rows": int(len(series))})
+    if len(series.index.difference(calendar)):
+        qa["error"] = "unexpected non-calendar date"
+        return None, qa
     check_from = start
     valid_from = spec.get("valid_from")
     if valid_from:
         check_from = max(start, pd.Timestamp(valid_from))
         qa["valid_from"] = _iso(pd.Timestamp(valid_from))
         qa["valid_note"] = spec.get("valid_note")
+    series = series.loc[series.index >= check_from]
+    if series.empty:
+        qa["error"] = "no observations in valid interval"
+        return None, qa
+    qa.update({"start": _iso(series.index[0]), "end": _iso(end), "rows": len(series)})
     expected = calendar[(calendar >= check_from) & (calendar <= asof)]
     missing = expected.difference(series.index)
     qa["missing_trade_days"] = int(len(missing))
@@ -270,8 +277,6 @@ def validate_series(
         if latest_start and start > pd.Timestamp(latest_start):
             qa["error"] = f"history starts {_iso(start)}, later than {_iso(pd.Timestamp(latest_start))} (silent truncation)"
             return None, qa
-    if valid_from:
-        series = series.loc[series.index >= check_from]
     qa["ok"] = True
     return series, qa
 
@@ -330,20 +335,21 @@ def load_series(
         if other_code:
             try:
                 other = crosscheck(other_code)
-            except Exception:  # noqa: BLE001
-                other = None
-            if other is not None and not other.empty:
-                o = other[["trade_date", "close"]].copy()
-                o["trade_date"] = pd.to_datetime(o["trade_date"].astype(str).str.replace("-", "").str[:8], format="%Y%m%d", errors="coerce")
-                o = pd.to_numeric(o.dropna().set_index("trade_date")["close"], errors="coerce")
-                both = pd.concat([chosen, o], axis=1, join="inner").dropna()
-                if len(both):
-                    diff = (both.iloc[:, 0] / both.iloc[:, 1] - 1).abs()
-                    entry["crosscheck"] = {
-                        "code": other_code,
-                        "overlap": int(len(both)),
-                        "max_diff_bps": _num(diff.max() * 10000, 2),
-                    }
+                if other is not None and not other.empty:
+                    o = other[["trade_date", "close"]].copy()
+                    o["trade_date"] = pd.to_datetime(o["trade_date"].astype(str).str.replace("-", "").str[:8], format="%Y%m%d", errors="coerce")
+                    o = pd.to_numeric(o.dropna().drop_duplicates("trade_date", keep="last").set_index("trade_date")["close"], errors="coerce")
+                    both = pd.concat([chosen, o], axis=1, join="inner").dropna()
+                    both = both.loc[np.isfinite(both.iloc[:, 1]) & (both.iloc[:, 1] > 0)]
+                    if len(both):
+                        diff = (both.iloc[:, 0] / both.iloc[:, 1] - 1).abs()
+                        entry["crosscheck"] = {
+                            "code": other_code,
+                            "overlap": int(len(both)),
+                            "max_diff_bps": _num(diff.max() * 10000, 2),
+                        }
+            except Exception as exc:
+                entry["crosscheck_error"] = str(exc)[:200]
     return chosen, entry
 
 
@@ -380,9 +386,29 @@ def log_contrast(prices: pd.DataFrame, weights: Mapping[str, float]) -> pd.Serie
     return np.log(p).mul(pd.Series(weights)).sum(axis=1)
 
 
+def _sign(value):
+    if pd.isna(value) or not math.isfinite(value):
+        return None
+    return 0 if abs(value) < 1e-10 else (1 if value > 0 else -1)
+
+
+def _agree(a, b):
+    a, b = _sign(a), _sign(b)
+    return None if a is None or b is None else a == b
+
+
+def _all_agree(values):
+    values = tuple(values)
+    if False in values:
+        return False
+    return None if None in values else True
+
+
 def rotation_of(signs: Sequence[float]) -> Tuple[str, str]:
     """60/20/10 日方向的确定性读法（原版 rotation_note，外加机读代码）。"""
-    s60, s20, s10 = signs
+    s60, s20, s10 = map(_sign, signs)
+    if None in (s60, s20, s10):
+        return "mixed", "部分窗口读数缺失"
     if s60 == s20 == s10 and s60 != 0:
         return "aligned", "10/20/60日方向一致"
     if s60 * s20 < 0:
@@ -414,12 +440,14 @@ def compute_style_factor(
 
     def side(n: int) -> str:
         x = float(last[f"relative_{n}d_pct"])
-        if abs(x) < 1e-10:
+        if not math.isfinite(x):
+            return "读数缺失"
+        if _sign(x) == 0:
             return "持平"
         pos, neg = SIDE_NAMES[key]
         return pos if x > 0 else neg
 
-    signs = [float(np.sign(last[f"relative_{n}d_pct"])) for n in (60, 20, 10)]
+    signs = [last[f"relative_{n}d_pct"] for n in (60, 20, 10)]
     code, note = rotation_of(signs)
     metric = {
         "key": key,
@@ -502,11 +530,11 @@ def compute_total_return(
     }
     agree = {}
     for n in TR_HORIZONS:
-        tr = row[f"relative_{n}d_pct"]
+        tr = last[f"relative_{n}d_pct"]
         px = price_metric.get(f"relative_{n}d_pct")
-        agree[str(n)] = None if tr is None or px is None else bool(np.sign(tr) == np.sign(px))
+        agree[str(n)] = _agree(tr, px)
     row["direction_agrees_with_price"] = agree
-    row["all_directions_agree"] = all(v is True for v in agree.values())
+    row["all_directions_agree"] = _all_agree(agree.values())
     return df, row
 
 
@@ -576,17 +604,17 @@ def robustness_check(prices: pd.DataFrame, size_metric: Mapping[str, Any]) -> Di
     """传统规模对照：中证1000/沪深300，与主规模代理对方向。"""
     t = prices[["sh000852", "sh000300"]].dropna()
     tq = t["sh000852"] / t["sh000300"]
-    rel = {f"relative_{n}d_pct": _num((tq.iloc[-1] / tq.iloc[-n - 1] - 1) * 100) if len(tq) > n else None
+    rel = {f"relative_{n}d_pct": (tq.iloc[-1] / tq.iloc[-n - 1] - 1) * 100 if len(tq) > n else None
            for n in (20, 60, 120)}
     agree: Dict[str, Optional[bool]] = {}
     notes = []
     for n in (20, 60):
         a, b = rel[f"relative_{n}d_pct"], size_metric.get(f"relative_{n}d_pct")
-        agree[str(n)] = None if a is None or b is None else bool(np.sign(a) == np.sign(b))
-        notes.append(f"{n}日" + ("同向" if agree[str(n)] else "方向冲突，规模结论对指数构造敏感"))
+        agree[str(n)] = _agree(a, b)
+        notes.append(f"{n}日" + {True: "同向", False: "方向冲突，规模结论对指数构造敏感", None: "读数不足"}[agree[str(n)]])
     return {
         "proxy": "中证1000/沪深300",
-        **rel,
+        **{k: _num(v) for k, v in rel.items()},
         "direction_agrees_with_size": agree,
         "note": "；".join(notes),
     }
@@ -716,12 +744,12 @@ def build_block(
         if missing:
             continue
         for key in (("size", "growth") if group == "size_growth" else ("dividend",)):
-            tr_frames[key], row = compute_total_return(key, TR, metrics[key])
+            tr_frames[key], row = compute_total_return(key, TR, frames[key].iloc[-1])
             row["extension"] = group == "dividend"
             sensitivity.append(row)
     if sensitivity:
-        agree_all = all(r["all_directions_agree"] for r in sensitivity)
-        tr_note = "含分红核验已完成；10/20/60/120日方向" + ("全部一致。" if agree_all else "存在差异，需分别解读。")
+        agree_all = _all_agree(r["all_directions_agree"] for r in sensitivity)
+        tr_note = "含分红核验已完成；10/20/60/120日方向" + {True: "全部一致。", False: "存在差异，需分别解读。", None: "部分窗口读数不足。"}[agree_all]
     else:
         tr_note = "含分红核验未完成，不声称方向一致。"
 
@@ -733,7 +761,7 @@ def build_block(
         "quality": "PASS: required histories complete to as_of",
         "metrics": {key: metrics[key] for key in FACTOR_KEYS},
         "order": list(FACTOR_KEYS),
-        "robustness_checks": {"size_csi1000_over_csi300": robustness_check(P, metrics["size"])},
+        "robustness_checks": {"size_csi1000_over_csi300": robustness_check(P, frames["size"].iloc[-1])},
         "sensitivity_total_return": sensitivity,
         "total_return_status": tr_status,
         "total_return_note": tr_note,

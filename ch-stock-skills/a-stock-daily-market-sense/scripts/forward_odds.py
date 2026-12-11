@@ -52,6 +52,7 @@ forward_odds（前瞻概率）
 from __future__ import annotations
 
 import argparse
+import bisect
 import json
 import sys
 from datetime import date, datetime
@@ -108,15 +109,15 @@ CREATE TABLE IF NOT EXISTS dms_forward_odds_stats (
 # ---------------------------------------------------------------------------
 # 取数
 # ---------------------------------------------------------------------------
-def _index_series(conn, codes: Sequence[str]) -> pd.DataFrame:
+def _index_series(conn, codes: Sequence[str], asof_date: date) -> pd.DataFrame:
     """按 codes 顺序拼一条指数收盘序列：靠前的优先，靠后的只补缺失日。"""
     frames: List[pd.DataFrame] = []
     for code in codes:
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT trade_date, close FROM stock_index_daily "
-                "WHERE ts_code = %s AND close IS NOT NULL ORDER BY trade_date",
-                (code,),
+                "WHERE ts_code = %s AND trade_date <= %s AND close IS NOT NULL ORDER BY trade_date",
+                (code, asof_date),
             )
             rows = cur.fetchall()
         if rows:
@@ -129,12 +130,12 @@ def _index_series(conn, codes: Sequence[str]) -> pd.DataFrame:
     return out.sort_values("trade_date").reset_index(drop=True)
 
 
-def load_market_frame(conn) -> pd.DataFrame:
+def load_market_frame(conn, asof_date: date) -> pd.DataFrame:
     """market_history（6 年市场宽度）+ 中证1000 主口径 + 上证参照，按交易日内连接。"""
     with conn.cursor() as cur:
         cur.execute(
             "SELECT date, rise, fall, flat, limit_up, limit_down, amount "
-            "FROM market_history ORDER BY date"
+            "FROM market_history WHERE date <= %s ORDER BY date", (asof_date,)
         )
         rows = cur.fetchall()
     mh = pd.DataFrame(rows, columns=["date", "rise", "fall", "flat",
@@ -145,29 +146,29 @@ def load_market_frame(conn) -> pd.DataFrame:
     for col in ("rise", "fall", "flat", "limit_up", "limit_down", "amount"):
         mh[col] = pd.to_numeric(mh[col], errors="coerce")
 
-    # 融资余额按真实交易日汇总；分交易所分批发布的日子（交易所数少于窗口众数）
-    # 汇总口径不全，直接剔除——与 extreme_state_card 的 margin_metrics 同口径。
+    # 各交易所余额到齐后才汇总，再按市场交易日滞后一日。
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT trade_date, COUNT(DISTINCT exchange_id) AS n, SUM(rzye) AS rzye "
-            "FROM stock_margin WHERE rzye IS NOT NULL GROUP BY trade_date ORDER BY trade_date"
+            """WITH calendar AS (
+                   SELECT cal_date, LAG(cal_date) OVER (ORDER BY cal_date) AS margin_date
+                   FROM stock_trade_cal WHERE is_open = 1 AND cal_date <= %s
+               ), balances AS (
+               SELECT trade_date, SUM(rzye) AS rzye FROM stock_margin
+               WHERE trade_date <= %s AND rzye IS NOT NULL GROUP BY trade_date
+               HAVING BOOL_OR(exchange_id = 'SSE') AND BOOL_OR(exchange_id = 'SZSE')
+              AND (trade_date < DATE '2023-02-13' OR BOOL_OR(exchange_id = 'BSE')))
+               SELECT cal_date, rzye FROM calendar JOIN balances ON trade_date = margin_date""",
+            (asof_date, asof_date),
         )
         mrows = cur.fetchall()
-    margin = pd.DataFrame(mrows, columns=["trade_date", "n_exchange", "rzye"])
-    if not margin.empty:
-        modal = int(margin["n_exchange"].mode().iloc[0])
-        margin = margin[margin["n_exchange"] == modal].drop(columns="n_exchange")
-        margin["trade_date"] = pd.to_datetime(margin["trade_date"])
-        margin["rzye"] = pd.to_numeric(margin["rzye"], errors="coerce")
+    margin = pd.DataFrame(mrows, columns=["trade_date", "rzye"])
+    margin.index = pd.to_datetime(margin["trade_date"])
+    mh["rzye"] = mh["date"].map(pd.to_numeric(margin["rzye"]))
 
-    bench = _index_series(conn, (BENCH_PRIMARY, BENCH_TAIL)).rename(columns={"close": "bench"})
-    ref = _index_series(conn, (BENCH_REF,)).rename(columns={"close": "ref"})
+    bench = _index_series(conn, (BENCH_PRIMARY, BENCH_TAIL), asof_date).rename(columns={"close": "bench"})
+    ref = _index_series(conn, (BENCH_REF,), asof_date).rename(columns={"close": "ref"})
     df = mh.merge(bench, left_on="date", right_on="trade_date", how="inner").drop(columns="trade_date")
     df = df.merge(ref, left_on="date", right_on="trade_date", how="left").drop(columns="trade_date")
-    if not margin.empty:
-        df = df.merge(margin, left_on="date", right_on="trade_date", how="left").drop(columns="trade_date")
-    else:
-        df["rzye"] = np.nan
     return df.sort_values("date").reset_index(drop=True)
 
 
@@ -176,32 +177,33 @@ def load_market_frame(conn) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 def _rolling_pct_rank(s: pd.Series) -> pd.Series:
     """今天在过去 ROLL_WINDOW 天里的分位（不含今天本身，无前视）。"""
-    return s.rolling(ROLL_WINDOW, min_periods=ROLL_MIN).apply(
-        lambda x: float((x[:-1] < x[-1]).mean()), raw=True)
+    values = s.to_numpy(dtype=float, na_value=np.nan)
+    prior = []
+    ranks = np.full(len(values), np.nan)
+    for i, cur in enumerate(values):
+        if np.isfinite(cur):
+            if len(prior) >= ROLL_MIN:
+                ranks[i] = bisect.bisect_left(prior, cur) / len(prior)
+            bisect.insort(prior, cur)
+        if i >= ROLL_WINDOW and np.isfinite(values[i - ROLL_WINDOW]):
+            prior.pop(bisect.bisect_left(prior, values[i - ROLL_WINDOW]))
+    return pd.Series(ranks, index=s.index)
 
 
 def _rolling_quantile(s: pd.Series, q: float) -> pd.Series:
-    """过去 ROLL_WINDOW 天（不含今天）的 q 分位，即当日实际生效的阈值。
-
-    窗口切法必须与 `_rolling_pct_rank` 完全一致（同样是 `x[:-1]`）。早先这里用
-    `shift(1).rolling(ROLL_WINDOW-1)`，窗口内容在边界上与分位排名差一格，于是
-    约 0.3% 的日子会出现「值 8.0、阈值 13.1、却判未命中」这种自相矛盾的卡面。
-    命中判定现在直接比阈值（见 add_features），显示与判定由构造保证一致。
-    """
-    return s.rolling(ROLL_WINDOW, min_periods=ROLL_MIN).apply(
-        lambda x: float(np.quantile(x[:-1], q)), raw=True)
+    return s.shift(1).rolling(ROLL_WINDOW, min_periods=ROLL_MIN).quantile(q)
 
 
 def add_features(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
     df["total"] = df["rise"] + df["fall"] + df["flat"]
-    df["rise_share"] = df["rise"] / df["total"]
-    df["limit_down_share"] = df["limit_down"] / df["total"]
-    df["limit_up_share"] = df["limit_up"] / df["total"]
+    df["rise_share"] = df["rise"] / df["total"].where(df["total"] > 0)
+    df["limit_down_share"] = df["limit_down"] / df["total"].where(df["total"] > 0)
+    df["limit_up_share"] = df["limit_up"] / df["total"].where(df["total"] > 0)
     # 跌停为 0 时按 1 计：比值只需单调且良定义，用 NaN 会污染整个滚动窗口
     df["lu_ld_ratio"] = df["limit_up"] / df["limit_down"].clip(lower=1)
     df["amt_ma20_prev"] = df["amount"].rolling(20).mean().shift(1)
-    df["amt_ratio"] = df["amount"] / df["amt_ma20_prev"]
+    df["amt_ratio"] = df["amount"] / df["amt_ma20_prev"].where(df["amt_ma20_prev"] > 0)
 
     df["q_rise_share"] = _rolling_pct_rank(df["rise_share"])
     df["q_limit_down_share"] = _rolling_pct_rank(df["limit_down_share"])
@@ -219,7 +221,9 @@ def add_features(df: pd.DataFrame) -> pd.DataFrame:
     df["pulse_legs"] = df[["s1", "s2", "s3", "s4"]].sum(axis=1)
     df["pulse_gate"] = df["s1"] & df["s2"] & df["s3"] & df["s4"]
     # 分位没攒满窗口的日子一律按不可判处理，不给「腿数」也不给门槛
-    df["pulse_ready"] = df["thr_rise_share"].notna() & df["thr_lu_ld_ratio"].notna()
+    df["pulse_ready"] = np.isfinite(df[["thr_rise_share", "thr_limit_down_share", "thr_lu_ld_ratio",
+                                        "rise_share", "limit_down_share", "lu_ld_ratio", "amt_ratio"]]).all(axis=1)
+    df["pulse_gate"] &= df["pulse_ready"]
 
     # 顶部侧候选（可在 6 年 market_history 上算的三条；p1/p5 依赖 stock_daily，历史不足）
     df["amt_ratio_5_20"] = df["amount"].rolling(5).mean() / df["amount"].rolling(20).mean()
@@ -227,7 +231,7 @@ def add_features(df: pd.DataFrame) -> pd.DataFrame:
     df["lu_ma20"] = df["limit_up_share"].rolling(20).mean()
     df["rzye_chg20"] = df["rzye"] / df["rzye"].shift(20) - 1
     df["bench_high20"] = df["bench"] >= df["bench"].rolling(20).max()
-    df["bench_high20_10d"] = df["bench_high20"].rolling(10).max().astype(bool)
+    df["bench_high20_10d"] = df["bench_high20"].rolling(10).max().fillna(0).astype(bool)
 
     # 前瞻收益：主口径中证1000，参照上证
     for n in HORIZONS:
@@ -282,14 +286,29 @@ def permutation_p(observed: np.ndarray, pool: np.ndarray, rng: np.random.Generat
     obs_win = float((observed > 0).mean())
     hits_mean = 0
     hits_win = 0
-    for _ in range(PERM_DRAWS):
-        sample = rng.choice(pool, k, replace=False)
-        if sample.mean() >= obs_mean:
-            hits_mean += 1
-        if (sample > 0).mean() >= obs_win:
-            hits_win += 1
-    return {"p_mean": round(hits_mean / PERM_DRAWS, 4),
-            "p_win_rate": round(hits_win / PERM_DRAWS, 4),
+    # For sparse samples reject rows with duplicate indices. For dense samples
+    # an independent partial Fisher-Yates shuffle bounds the work per row.
+    for start in range(0, PERM_DRAWS, 512):
+        size = min(512, PERM_DRAWS - start)
+        if k * k < len(pool):
+            indices = rng.integers(len(pool), size=(size, k))
+            while True:
+                duplicates = (np.diff(np.sort(indices, axis=1), axis=1) == 0).any(axis=1)
+                if not duplicates.any():
+                    break
+                indices[duplicates] = rng.integers(len(pool), size=(duplicates.sum(), k))
+        else:
+            shuffled = np.tile(np.arange(len(pool)), (size, 1))
+            rows = np.arange(size)
+            for j in range(k):
+                pick = rng.integers(j, len(pool), size=size)
+                shuffled[:, j], shuffled[rows, pick] = shuffled[rows, pick], shuffled[:, j].copy()
+            indices = shuffled[:, :k]
+        sample = pool[indices]
+        hits_mean += int((sample.mean(axis=1) >= obs_mean).sum())
+        hits_win += int(((sample > 0).mean(axis=1) >= obs_win).sum())
+    return {"p_mean": (hits_mean + 1) / (PERM_DRAWS + 1),
+            "p_win_rate": (hits_win + 1) / (PERM_DRAWS + 1),
             "draws": PERM_DRAWS}
 
 
@@ -502,11 +521,12 @@ def evaluate_signal(df: pd.DataFrame, spec: Dict[str, Any], valid: pd.Series,
         entry["subsample"] = subsample_stats(df, events)
         # 顶部侧一律不可发布，但门槛明细照算——读者要能看见「差在哪一条」，
         # 而不是只拿到一句"证据不足"。
-        n_ok = entry["sample"]["events"] >= MIN_EVENTS
+        completed = max((w["n"] for w in entry["drawdown"]["windows"]), default=0)
+        n_ok = completed >= MIN_EVENTS
         covered = [g["label"] for g in entry["subsample"] if g["events"] > 0]
         entry["publishable"] = False
         entry["gate_detail"] = {
-            "min_events": {"required": MIN_EVENTS, "actual": entry["sample"]["events"], "pass": n_ok},
+            "min_events": {"required": MIN_EVENTS, "actual": completed, "pass": n_ok},
             "subsample_coverage": {"covered": covered, "pass": len(covered) == len(entry["subsample"])},
             "reason": "顶部侧一律不可发布：本层对顶部只输出回撤风险分布，方向性结论没有证据支撑。",
         }
@@ -581,7 +601,7 @@ def pulse_block(df: pd.DataFrame, row_idx: int) -> Dict[str, Any]:
     r = df.loc[row_idx]
     if not bool(r["pulse_ready"]):
         return {"available": False,
-                "reason": f"滚动分位历史不足（需要 ≥{ROLL_MIN} 个交易日）"}
+                "reason": f"当日读数缺失或滚动分位历史不足（需要 ≥{ROLL_MIN} 个有效交易日）"}
 
     def leg(key: str, label: str, value: Optional[float], pct: Optional[float],
             thr: Optional[float], line_q: float, op: str, unit: str) -> Dict[str, Any]:
@@ -663,15 +683,16 @@ def build_block(asof: Optional[str] = None, full: bool = False) -> Dict[str, Any
         return {"available": False, "reason": "forward odds requires PostgreSQL backend"}
     try:
         with get_connection() as conn:
-            raw = load_market_frame(conn)
-            if raw.empty:
-                return {"available": False, "reason": "market_history / 基准指数无可用数据"}
-            stats = _compute(raw, asof_date, full)
+            raw = load_market_frame(conn, asof_date)
+        if raw.empty:
+            return {"available": False, "reason": "market_history / 基准指数无可用数据"}
+        stats = _compute(raw, asof_date, full)
+        with get_connection() as conn:
             _persist(conn, stats)
-            stats.pop("_persist_signals", None)
+        stats.pop("_persist_signals", None)
     except Exception as exc:  # noqa: BLE001  研报不因这张卡失败而中断
         return {"available": False, "reason": f"forward odds unavailable: {exc}"}
-    return stats
+    return _finite_json(stats)
 
 
 def _features_through_asof(df: pd.DataFrame, asof_date: date) -> pd.DataFrame:
@@ -752,6 +773,16 @@ def _compute(df: pd.DataFrame, asof_date: date, full: bool) -> Dict[str, Any]:
     }
 
 
+def _finite_json(value):
+    if isinstance(value, dict):
+        return {k: _finite_json(v) for k, v in value.items()}
+    if isinstance(value, (tuple, list)):
+        return [_finite_json(v) for v in value]
+    if pd.isna(value) or isinstance(value, (float, np.floating)) and not np.isfinite(value):
+        return None
+    return value.item() if isinstance(value, np.generic) else value
+
+
 def _persist(conn, stats: Dict[str, Any]) -> None:
     """把当日统计落库，供审计与回归比对；失败不影响出卡。"""
     if not stats.get("available"):
@@ -764,9 +795,10 @@ def _persist(conn, stats: Dict[str, Any]) -> None:
                     "INSERT INTO dms_forward_odds_stats (signal_key, stats_through, payload) "
                     "VALUES (%s, %s, %s) ON CONFLICT (signal_key, stats_through) "
                     "DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()",
-                    (sig["key"], stats["data_through"], json.dumps(sig, ensure_ascii=False, default=str)),
+                    (sig["key"], stats["data_through"], json.dumps(_finite_json(sig), allow_nan=False, ensure_ascii=False, default=str)),
                 )
     except Exception as exc:  # noqa: BLE001
+        conn.rollback()
         print(f"[forward_odds] 落库跳过：{exc}", file=sys.stderr)
 
 
@@ -776,7 +808,7 @@ def main() -> int:
     ap.add_argument("--full", action="store_true", help="附带事件清单与逐年留一检验（体积较大）")
     args = ap.parse_args()
     block = build_block(args.asof, args.full)
-    print(json.dumps(block, ensure_ascii=False, indent=2, default=str))
+    print(json.dumps(_finite_json(block), allow_nan=False, ensure_ascii=False, indent=2, default=str))
     return 0 if block.get("available") else 1
 
 

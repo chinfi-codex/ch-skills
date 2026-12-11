@@ -248,3 +248,18 @@ def test_extract_concentration_payload_caps_chart_window_at_100_days():
     assert payload["display_days"] == rrh.CARD_TIMELINE_DISPLAY_DAYS == 100
     assert len(payload["recent"]) == 100
     assert payload["recent"][0]["date"] == str(date(2025, 1, 1) + timedelta(days=150))
+
+
+def test_growth_keeps_trading_day_offsets_and_missing_endpoints():
+    series = pd.Series([1., 3., None, 6.])
+    assert tc.growth(series, 2) == 100.
+    assert tc.growth(series, 1) is None and tc.growth(series.iloc[:-1], 2) is None
+    assert tc.percentile_of(series, float("inf"), 1) is None
+    assert tc.jsonable([pd.NA, float("-inf"), float("nan")]) == [None] * 3
+
+
+def test_reading_and_recent_limit_prior_sample_to_500_days():
+    h = _history_frame(650, cr_today=34, head_path=range(1, 651), total_path=range(2, 652))
+    assert tc.reading_for(h, "1pct") == tc.reading_for(h.tail(501), "1pct")
+    assert tc.recent_states(h, 1) == tc.recent_states(h.tail(501), 1)
+    assert tc.reading_for(h.head(10), "1pct")["confirmed_20d"] is False

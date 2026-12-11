@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT)]
 
 import factor_backtest as fb
+import db_core
 import factor_experiment as fx
 import factor_providers as fp
 import liquidity_scan as ls
@@ -32,6 +33,7 @@ raises = TestCase().assertRaises
 
 
 def test_forward_returns_missing_decimal_zero_and_duplicates():
+    assert not rc._pos(True) and not rc._pos(np.bool_(True)) and rc._pos(1)
     days = pd.bdate_range("2026-01-05", periods=15).strftime("%Y%m%d").tolist()
     prices = pd.DataFrame(dict(ts_code="920001.BJ", trade_date=days, open=10., close=11.,
                                pre_close=10., adj_factor=[None, None] + [Decimal("12")] * 13))
@@ -126,7 +128,7 @@ def test_valuation_short_transactions_and_listed_cache():
     codes = ["A", "B", "C", "D"]
     fields = va.STOCK_FIELDS.split(",")
     cached = pd.DataFrame([(code, day, 10., 1., 2., 3.) for code in codes[:3]
-                           for day in ("20261101", "20261210" if code != "A" else "20261211")], columns=fields)
+                           for day in ("20261104", "20261210" if code != "A" else "20261211")], columns=fields)
     checked_out = []
     @contextmanager
     def connection():
@@ -175,6 +177,7 @@ def test_liquidity_outage_mapping_and_numeric_parity():
     daily = pd.DataFrame(dict(ts_code=np.repeat(["A", "B"], 26), trade_date=list(days)*2,
                               amount=rng.uniform(1, 10, 52), pct_chg=rng.normal(size=52))).drop(index=[2, 31])
     basic = daily.assign(turnover_rate=lambda x: x.amount+1, total_mv=1e6)
+    daily.loc[daily.trade_date == days[-1], "trade_date"] = pd.Timestamp(days[-1]).date()
     today = ls.compute_liquidity(daily, basic, days[-1]).set_index("ts_code")
     for code, group in daily.groupby("ts_code"):
         row = today.loc[code]
@@ -187,9 +190,10 @@ def test_liquidity_outage_mapping_and_numeric_parity():
 def test_macro_outages_and_flat_file():
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / "macro.json"
-        for value in ('{"data":null}', '{"WTI":true,"BRENT":NaN,"USD_CNY":Infinity}', '{'):
+        for value in ('[]', '42', 'null', '"text"', '{"data":[],"sources":12}', '{"data":null}', '{"WTI":true,"BRENT":NaN,"USD_CNY":Infinity}', '{'):
             path.write_text(value)
             card = macro.build_scorecard("20261211", str(path))
+            assert isinstance(card["data_sources"], dict)
             assert not card["available"] and card["risk_level"] == "未知"
             json.dumps(card, allow_nan=False)
         path.write_text('{"BRENT":101}')
@@ -271,18 +275,19 @@ def test_sql_calendar_bounds_and_requested_columns():
 
 
 def test_discount_replay_uses_hfq_and_no_future_prices():
-    days = pd.bdate_range("2026-01-01", periods=40).strftime("%Y%m%d").tolist()
+    days = pd.bdate_range("2026-01-01", periods=280).strftime("%Y%m%d").tolist()
     prices = pd.DataFrame(dict(ts_code="A", trade_date=days, open=10., close=10., high=11., low=9.,
                                pre_close=10., amount=1e6, pct_chg=8., vol=1e5))
     adj = prices[["ts_code", "trade_date"]].assign(adj_factor=Decimal("2"))
     basic = prices[["ts_code", "trade_date"]].assign(total_mv=2e6, circ_mv=1e6, turnover_rate=1., volume_ratio=1.)
-    args = SimpleNamespace(start=days[24], end=days[25], lookback=20, skip_backfill=True,
+    args = SimpleNamespace(start=days[264], end=days[265], lookback=20, skip_backfill=True,
                            market_cap=80, amount=5, pct=7, discount_min=.6, discount_max=.85,
                            contraction_max=.9, expansion_min=2, low_recency=5)
     def daily(codes=None, start_date=None, end_date=None, cols=None):
         return prices.loc[prices.trade_date.between(start_date, end_date), cols or prices.columns].copy()
     def discount(frame, day, lookback):
         assert frame.trade_date.max() == day and frame.close.eq(20).all() and frame.low.eq(18).all()
+        assert frame.trade_date.nunique() >= 251 and lookback == 20
         return {"A": {"discount_after_high": .8}}
     def samples(frame, **thresholds):
         assert frame.close.eq(20).all() and frame.discount_after_high.eq(.8).all()
@@ -295,8 +300,8 @@ def test_discount_replay_uses_hfq_and_no_future_prices():
         fb, "attach_discount_after_high", discount
     ), patch.object(fb, "build_discount_relaunch_samples", samples):
         signals, meta = fb.replay_discount_relaunch(args, days, history)
-        assert signals.signal_date.tolist() == days[24:26] and meta["n_signals"] == 2
-        assert history["px"].trade_date.max() == days[35] and history["px"].close.eq(10).all()
+        assert signals.signal_date.tolist() == days[264:266] and meta["n_signals"] == 2
+        assert history["px"].trade_date.max() == days[275] and history["px"].close.eq(10).all()
         args.pct = 9
         signals, meta = fb.replay_discount_relaunch(args, days, history)
         assert signals.empty and meta["n_signals"] == meta["n_unique_stocks"] == 0
@@ -310,3 +315,47 @@ def test_valuation_multiple_sublines_and_invalid_metrics():
     assert va.select_large_cap_members(context, mapping)[0]["subline"] == "S1 / S2"
     row = va.stock_reading(pd.DataFrame([dict(pe_ttm=np.inf, pb=-1, trade_date="20261211")]), "20261211")
     assert not row["pe_valid"] and "pe:" in row["reason"] and "pb:" in row["reason"]
+
+
+def test_direct_valuation_upsert_keeps_last_and_export_rejects_nan():
+    rows = pd.DataFrame([("A", "20261211", pe, 1., 2., 3.) for pe in (5., 10.)],
+                        columns=va.STOCK_FIELDS.split(","))
+    with patch("psycopg2.extras.execute_values") as upsert:
+        va.write_cached_stock(MagicMock(), rows)
+    records = upsert.call_args.args[2]
+    assert len(records) == 1 and records[0][2] == 10.
+    with patch("market_panel.get_pro"), patch.object(va, "build_anchor", return_value={"value": np.nan}), raises(ValueError):
+        va.main(["--asof", "20261211", "--codes", "A", "--no-cache"])
+
+
+def test_liquidity_missing_and_empty_calendar_fall_back_to_daily():
+    conn = sqlite3.connect(":memory:")
+    try:
+        conn.executescript("""
+            CREATE TABLE stock_daily(ts_code, trade_date, pct_chg, amount);
+            INSERT INTO stock_daily VALUES ('A','2026-12-11',1,2), ('B','2026-12-11',1,2),
+                                          ('A','2026-12-10',1,2), ('A','2026-12-14',1,2);
+            CREATE TABLE stock_daily_basic(ts_code, trade_date, turnover_rate, total_mv);
+            INSERT INTO stock_daily_basic VALUES ('A','2026-12-11',1,2);
+            CREATE TABLE stock_basic(ts_code, name);
+        """)
+        with patch.object(db_core, "BACKEND", db_core.Backend.SQLITE):
+            for create_calendar in (False, True):
+                if create_calendar:
+                    conn.execute("CREATE TABLE stock_trade_cal(cal_date, is_open)")
+                daily, basic, names, n_days = ls.load_frames(conn, "20261211")
+                assert n_days == 2 and daily.trade_date.max() == "20261211"
+    finally:
+        conn.close()
+
+
+def test_legacy_theme_window_distinguishes_absent_members_from_ledger_gaps():
+    window = ({}, "20261209", "20261211")
+    signals = pd.DataFrame([{"ts_code": "A", "name": "甲", "signal_date": "20261210"}])
+    with patch.object(fp, "_load_forecast", return_value={}):
+        with patch.object(fp, "_load_theme", return_value=window):
+            out, _ = fp.compute_providers(signals, ["20261210"])
+            assert out.in_active_theme.iloc[0] == 0
+        with patch.object(fp, "_load_theme", return_value=(*window, {"20261209", "20261211"})):
+            out, _ = fp.compute_providers(signals, ["20261210"])
+            assert pd.isna(out.in_active_theme.iloc[0])

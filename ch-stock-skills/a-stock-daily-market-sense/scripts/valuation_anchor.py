@@ -210,6 +210,7 @@ def write_cached_stock(conn, df: pd.DataFrame) -> None:
         return
     from psycopg2.extras import execute_values
 
+    df = df.drop_duplicates(subset=["ts_code", "trade_date"], keep="last")
     records = [
         (r.ts_code, datetime.strptime(str(r.trade_date), "%Y%m%d").date(),
          _num(r.pe_ttm), _num(r.pb), _num(r.dv_ttm), _num(r.total_mv))
@@ -265,7 +266,8 @@ def stock_histories(pro, codes, asof, connection):
         history = histories.get(code)
         listed = listings.get(code, start)
         fetch_from = max(start, listed)
-        if history is not None and history.trade_date.min() <= max(_years_before(asof, 2.9), listed):
+        listed_plus_grace = (datetime.strptime(listed, "%Y%m%d") + timedelta(days=7)).strftime("%Y%m%d")
+        if history is not None and history.trade_date.min() <= max(_years_before(asof, 2.9), listed_plus_grace):
             last = datetime.strptime(history.trade_date.max(), "%Y%m%d")
             fetch_from = (last + timedelta(days=1)).strftime("%Y%m%d")
             if fetch_from > asof:
@@ -372,7 +374,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     from db_core import get_connection
     payload = build_anchor(asof, members, pro, None if args.no_cache else get_connection, args.min_mv)
 
-    text = json.dumps(payload, ensure_ascii=False, indent=2)
+    text = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(text + "\n", encoding="utf-8")

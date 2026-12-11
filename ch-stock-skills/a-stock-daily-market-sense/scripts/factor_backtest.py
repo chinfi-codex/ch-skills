@@ -219,7 +219,9 @@ def replay_discount_relaunch(args: argparse.Namespace, calendar=None, history=No
     meta["n_gate_universe"] = len(universe)
 
     # 候选股全历史 → 生产口径数值特征。
-    feats = _history_features(universe, calendar, signal_days, args.lookback, history)
+    # The monthly MA needs ten monthly closes even for shorter discount windows.
+    history_lookback = max(args.lookback, 250)
+    feats = _history_features(universe, calendar, signal_days, history_lookback, history)
     panel_by_day = gate[["ts_code", "trade_date", "name", "market"]].merge(
         feats, on=["ts_code", "trade_date"]).merge(db_sig, on=["ts_code", "trade_date"], how="left").groupby("trade_date")
     feats_by_code = {tc: frame.set_index("trade_date", drop=False)

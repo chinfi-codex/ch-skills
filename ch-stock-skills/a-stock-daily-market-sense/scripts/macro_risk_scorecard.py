@@ -106,9 +106,13 @@ def _load_macro(input_path: Optional[str]) -> Dict[str, Any]:
             payload = json.loads(proc.stdout)
     except (subprocess.TimeoutExpired, OSError, json.JSONDecodeError) as exc:
         return {"sources": {"macro_monitor": f"ERROR {exc}"}, "data": {}}
+    if not isinstance(payload, dict):
+        return {"sources": {"macro_monitor": "Expected a JSON object"}, "data": {}}
+    sources = payload.get("sources", {})
+    data = payload.get("data", payload)
     return {
-        "sources": payload.get("sources", {}),
-        "data": payload.get("data", payload) or {},
+        "sources": sources if isinstance(sources, dict) else {},
+        "data": data if isinstance(data, dict) else {},
     }
 
 

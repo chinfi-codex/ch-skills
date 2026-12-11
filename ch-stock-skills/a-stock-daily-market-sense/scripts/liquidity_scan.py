@@ -65,7 +65,7 @@ def compute_liquidity(daily: pd.DataFrame, basic: pd.DataFrame, asof: str) -> pd
     def normalized(frame):
         dates = frame["trade_date"]
         if not dates.empty and (not isinstance(dates.iloc[0], str) or
-                                not dates.str.fullmatch(r"\d{8}").all()):
+                                not dates.str.fullmatch(r"\d{8}", na=False).all()):
             return frame.assign(trade_date=pd.to_datetime(dates).dt.strftime("%Y%m%d"))
         return frame
 
@@ -170,16 +170,22 @@ def build_scan(today: pd.DataFrame, names: Dict[str, str], mapping: Any, asof: s
 # 取数（PG）
 # ---------------------------------------------------------------------------
 def load_frames(conn, asof: str):
-    from db_core import placeholder
+    from db_core import placeholder, table_exists
 
     ph = placeholder()
     asof_date = datetime.strptime(asof, "%Y%m%d").date()
     with closing(conn.cursor()) as cur:
-        cur.execute(
-            f"SELECT cal_date FROM stock_trade_cal WHERE is_open = 1 AND cal_date <= {ph} ORDER BY cal_date DESC LIMIT {ph}",
-            (asof_date, LOOKBACK_DAYS),
-        )
-        days = sorted(row[0] for row in cur.fetchall())
+        days = []
+        if table_exists(conn, "stock_trade_cal"):
+            cur.execute(
+                f"SELECT cal_date FROM stock_trade_cal WHERE is_open = 1 AND cal_date <= {ph} "
+                f"ORDER BY cal_date DESC LIMIT {ph}", (asof_date, LOOKBACK_DAYS))
+            days = sorted(row[0] for row in cur.fetchall())
+        if not days:
+            cur.execute(
+                f"SELECT DISTINCT trade_date FROM stock_daily WHERE trade_date <= {ph} "
+                f"ORDER BY trade_date DESC LIMIT {ph}", (asof_date, LOOKBACK_DAYS))
+            days = sorted(row[0] for row in cur.fetchall())
         cur.execute(f"SELECT 1 FROM stock_daily WHERE trade_date = {ph} LIMIT 1", (asof_date,))
         present = cur.fetchone()
     if not days or str(days[-1]).replace("-", "") != asof or not present:

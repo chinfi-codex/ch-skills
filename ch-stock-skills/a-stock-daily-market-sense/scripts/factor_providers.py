@@ -114,7 +114,7 @@ def compute_providers(sig_df: pd.DataFrame, calendar: List[str]) -> Tuple[pd.Dat
     cal_index = {d: i for i, d in enumerate(calendar)}
     forecast = _load_forecast()
     active_by_date, th_min, th_max, *recorded = _load_theme()
-    theme_dates = recorded[0] if recorded else set(active_by_date)
+    theme_dates = recorded[0] if recorded else None
 
     days_since, cum_yoy, in_theme = [], [], []
     for r in df.itertuples():
@@ -127,7 +127,7 @@ def compute_providers(sig_df: pd.DataFrame, calendar: List[str]) -> Tuple[pd.Dat
             days_since.append(_days_between(cal_index, fc[0], T, calendar))
             cum_yoy.append(fc[1])
         # theme（覆盖窗口外 = null；窗口内命中"强势在场"成员 = 1，否则 0）
-        if th_min is None or T < th_min or T > th_max or T not in theme_dates:
+        if th_min is None or T < th_min or T > th_max or (theme_dates is not None and T not in theme_dates):
             in_theme.append(None)
         else:
             active = active_by_date.get(T, set())

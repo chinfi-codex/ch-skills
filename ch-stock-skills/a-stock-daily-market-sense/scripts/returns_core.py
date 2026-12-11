@@ -148,6 +148,8 @@ def load_index(codes, start_date=None, end_date=None, cols=None):
 
 
 def _pos(value):
+    if isinstance(value, (bool, np.bool_)):
+        return False
     return isinstance(value, (int, float, np.number)) and math.isfinite(float(value)) and value > 0
 
 

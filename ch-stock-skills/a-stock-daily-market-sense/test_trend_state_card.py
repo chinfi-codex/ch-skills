@@ -216,5 +216,53 @@ def run() -> int:
     return 1 if failed else 0
 
 
+def test_threshold_source_uses_only_current_window():
+    data = [{"d": i, "rise_share": .7, "margin_bp": -1 if i >= 5 else None}
+            for i in range(t.BASELINE_MIN_PERIODS + 5)]
+    thresholds = t.compute_thresholds(data)
+    assert thresholds[0]["source"] == "fixed_fallback"
+    assert thresholds[t.BASELINE_MIN_PERIODS - 1]["source"] == "mixed"
+    assert thresholds[len(data) - 1]["source"] == "rolling_quantile"
+
+
+def test_incomplete_margin_streak_falls_back_to_yuan_until_reset():
+    days = [row(i, margin=v) for i, v in enumerate([-200, -200, 50, -1])]
+    for r in days[1:]:
+        r.margin_bp = -1
+    t.derive(days)
+    assert days[1].margin_neg_cum_bp is None and "融资" in days[1].groups_hit
+    assert days[3].margin_neg_cum_bp == -1
+
+
+def test_same_day_margin_and_retreat_entry():
+    panic = row(0, limit_down=panic_ld())
+    current = row(1, rise=4100, fall=50, margin=-200)
+    current.margin_data_date = current.d
+    t.derive([panic, current])
+    assert current.rebound_stamp
+    current.groups_hit = ["融资", "破位", "缩量"]
+    assert t.retreat_tier(current, "退潮") == "深度退潮"
+    t.run_state_machine([panic])
+    assert panic.state == "退潮" and panic.exit_progress
+
+
+def test_explicit_margin_date_precedes_window():
+    day = date(2023, 2, 13)
+    prior = day - timedelta(days=3)
+    rows = [(day, 1, 1, 0, 0, 100, 1e8, 0, prior)]
+    assert t._baseline_series(rows, {prior: 100})[0]["margin_bp"] == 100
+
+
+def test_first_break_counts_one_gap_direction_and_empty_universe_cannot_diverge():
+    first, second = row(0, limit_down=panic_ld(), ma20_gap=.1), row(1, ma20_gap=.05)
+    second.break_days = 1
+    t.run_state_machine([first, second])
+    assert "20日线缺口扩大" in second.phase_worsen and "20日线缺口收窄" not in second.phase_repair
+    second.total = 0
+    second.idx_high20 = dict.fromkeys(t.INDEXES, True)
+    t.derive([second])
+    assert not second.divergence
+
+
 if __name__ == "__main__":
     raise SystemExit(run())

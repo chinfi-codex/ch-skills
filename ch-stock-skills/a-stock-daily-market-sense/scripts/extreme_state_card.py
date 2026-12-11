@@ -48,6 +48,8 @@
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_left, bisect_right
+import math
 import json
 import sys
 from datetime import date, datetime
@@ -143,8 +145,11 @@ def trading_days(conn, asof: date, n: int) -> List[date]:
     """asof（含）往前的 n 个有全市场日线的交易日，升序。"""
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT DISTINCT trade_date FROM stock_daily WHERE trade_date <= %s "
-            "ORDER BY trade_date DESC LIMIT %s",
+            "SELECT cal_date FROM stock_trade_cal WHERE is_open = 1 "
+            "AND cal_date BETWEEN (SELECT MIN(trade_date) FROM stock_daily) "
+            "AND (SELECT MAX(trade_date) FROM stock_daily WHERE trade_date <= %s) "
+            "AND EXISTS (SELECT 1 FROM stock_daily WHERE trade_date = cal_date) "
+            "ORDER BY cal_date DESC LIMIT %s",
             (asof, n),
         )
         return sorted(row[0] for row in cur.fetchall())
@@ -173,8 +178,9 @@ def stock_aggregates(conn, asof: date, window: List[date]) -> Dict[str, Any]:
                    MAX(close)                                               AS high250,
                    COUNT(*)                                                 AS n250,
                    MAX(close) FILTER (WHERE trade_date = %(end)s)           AS last_close
-            FROM stock_daily
-            WHERE trade_date BETWEEN %(start)s AND %(end)s AND close IS NOT NULL
+            FROM (SELECT d.ts_code, d.trade_date, d.close * COALESCE(NULLIF(a.adj_factor, 'NaN'), 1.0) AS close
+                  FROM stock_daily d LEFT JOIN stock_adj_factor a USING (ts_code, trade_date)
+                  WHERE d.trade_date BETWEEN %(start)s AND %(end)s AND d.close IS NOT NULL AND d.close <> 'NaN') prices
             GROUP BY ts_code
             """,
             {"d20": d20, "d60": d60 or d_start, "start": d_start, "end": d_end},
@@ -205,7 +211,7 @@ def stock_aggregates(conn, asof: date, window: List[date]) -> Dict[str, Any]:
         if len(window) >= NEW_LOW_WINDOW else None,
         "median_dd250": None,
     }
-    deep = df["n250"] >= min(200, len(window))
+    deep = df["n250"] >= 200
     valid_dd = deep & traded & df["high250"].gt(0)
     if int(valid_dd.sum()):
         dd = (df.loc[valid_dd, "last_close"] / df.loc[valid_dd, "high250"] - 1.0) * 100.0
@@ -225,9 +231,12 @@ def market_row(conn, asof: date) -> Dict[str, Any]:
             (asof,),
         )
         rows = cur.fetchall()
+    return _market_metrics(list(reversed(rows)))
+
+
+def _market_metrics(rows):
     if not rows:
         return {"available": False, "reason": "market_history has no rows on or before asof"}
-    rows = list(reversed(rows))
     today = rows[-1]
     total = (today[1] or 0) + (today[2] or 0) + (today[3] or 0)
     amounts = [float(r[6]) for r in rows if r[6] is not None]
@@ -246,30 +255,30 @@ def market_row(conn, asof: date) -> Dict[str, Any]:
     return out
 
 
+MARGIN_SQL = """SELECT trade_date, SUM(rzye),
+       CASE WHEN COUNT(rzmre) = COUNT(*) AND COUNT(rzche) = COUNT(*)
+            THEN SUM(rzmre) - SUM(rzche) END AS net
+FROM stock_margin WHERE trade_date < %s {lower_bound} AND rzye IS NOT NULL
+GROUP BY trade_date
+HAVING BOOL_OR(exchange_id = 'SSE') AND BOOL_OR(exchange_id = 'SZSE')
+              AND (trade_date < DATE '2023-02-13' OR BOOL_OR(exchange_id = 'BSE'))"""
+
+
 def margin_metrics(conn, asof: date) -> Dict[str, Any]:
     """融资：净买入占余额 bp（T-1 口径）与余额 20 日变化率。"""
     with conn.cursor() as cur:
         cur.execute(
-            """
-            SELECT trade_date, COUNT(DISTINCT exchange_id) AS n,
-                   SUM(rzye) AS rzye, SUM(rzmre) - SUM(rzche) AS net
-            FROM stock_margin
-            WHERE trade_date <= %s AND rzye IS NOT NULL
-            GROUP BY trade_date ORDER BY trade_date DESC LIMIT 40
-            """,
-            (asof,),
+            MARGIN_SQL.format(lower_bound="") + " ORDER BY trade_date DESC LIMIT 21", (asof,),
         )
-        rows = cur.fetchall()
+        rows = list(reversed(cur.fetchall()))
+    return _margin_metrics(rows)
+
+
+def _margin_metrics(rows):
     if not rows:
-        return {"available": False, "reason": "stock_margin has no rzye rows on or before asof"}
-    counts: Dict[int, int] = {}
-    for _, n, _r, _net in rows:
-        counts[int(n)] = counts.get(int(n), 0) + 1
-    expected = max(counts, key=lambda k: counts[k])
-    series = [(r[0], float(r[2]) / 1e8, float(r[3]) / 1e8 if r[3] is not None else None)
-              for r in reversed(rows) if int(r[1]) == expected]
-    if not series:
-        return {"available": False, "reason": "no margin day has the modal exchange count"}
+        return {"available": False, "reason": "no complete margin data before reference date"}
+    series = [(d, float(balance) / 1e8, float(net) / 1e8 if net is not None else None)
+              for d, balance, net in rows]
     d_latest, rzye, net = series[-1]
     out: Dict[str, Any] = {
         "available": True,
@@ -301,31 +310,36 @@ def index_metrics(conn, asof: date) -> Dict[str, Any]:
     超过 INDEX_STALE_MAX_DAYS 个交易日的一律跳过，让 fallback 真正生效。跳过的候选
     连同它的滞后天数记在 `skipped` 里——过期本身是要披露的事实，不能悄悄换一条腿。
     """
-    skipped: List[Dict[str, Any]] = []
+    candidates = []
     for codes in BENCHMARK_CHAIN:
         rows: List[Any] = []
         for code in codes:
             with conn.cursor() as cur:
                 cur.execute(
                     "SELECT trade_date, close FROM stock_index_daily "
-                    "WHERE ts_code = %s AND trade_date <= %s AND close IS NOT NULL "
+                    "WHERE ts_code = %s AND trade_date <= %s AND close IS NOT NULL AND close <> 'NaN' "
                     "ORDER BY trade_date DESC LIMIT %s",
                     (code, asof, HIGH_WINDOW),
                 )
                 rows.extend(cur.fetchall())
-        if not rows:
-            skipped.append({"ts_code": "+".join(codes), "reason": "无落库数据"})
-            continue
-        # 同一交易日多个来源时保留第一个（候选链内靠前的代码优先）
-        merged: Dict[date, float] = {}
+        merged = {}
         for d, close in rows:
             merged.setdefault(d, float(close))
-        series = sorted(merged.items())[-HIGH_WINDOW:]
+        candidates.append((codes, sorted(merged.items())[-HIGH_WINDOW:]))
+    return _index_metrics(candidates, lambda d: _trading_days_between(conn, d, asof))
+
+
+def _index_metrics(candidates, lag_days):
+    skipped = []
+    for codes, series in candidates:
+        if not series:
+            skipped.append({"ts_code": "+".join(codes), "reason": "无落库数据"})
+            continue
         if len(series) < 21:
             skipped.append({"ts_code": "+".join(codes), "reason": f"历史不足（{len(series)} 天）"})
             continue
         last_date = series[-1][0]
-        lag = _trading_days_between(conn, last_date, asof)
+        lag = lag_days(last_date)
         if lag > INDEX_STALE_MAX_DAYS:
             skipped.append({"ts_code": "+".join(codes), "reason": "数据过期",
                             "data_date": last_date, "lag_trading_days": lag})
@@ -343,7 +357,7 @@ def index_metrics(conn, asof: date) -> Dict[str, Any]:
             "index_lag_trading_days": lag,
             "index_stale": False,
             "index_close": round(last, 2),
-            "index_dd250": round((last / high250 - 1) * 100, 2) if high250 else None,
+            "index_dd250": round((last / high250 - 1) * 100, 2) if high250 and len(series) >= 200 else None,
             "index_high20": bool(last >= max(closes[-20:])),
             "window_days": len(series),
             "skipped": skipped,
@@ -362,23 +376,27 @@ def ensure_table(conn) -> None:
         cur.execute(TABLE_DDL)
         # CREATE TABLE IF NOT EXISTS 不会给已存在的生产表补列。迁移保持幂等，
         # 让旧库在第一次运行新版卡片时就能安全升级。
-        for migration in TABLE_MIGRATIONS:
-            cur.execute(migration)
+        cur.execute("""SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema()
+                       AND table_name = 'dms_extreme_daily' AND column_name = 'index_source'""")
+        if cur.fetchone() is None:
+            for migration in TABLE_MIGRATIONS:
+                cur.execute(migration)
 
 
 def upsert_metrics(conn, trade_date: date, metrics: Dict[str, Any]) -> None:
-    cols = [c for c in METRIC_COLUMNS + [SOURCE_COLUMN] if c in metrics]
-    if not cols:
-        return
+    _upsert_batch(conn, [(trade_date, metrics)])
+
+
+def _upsert_batch(conn, days):
+    from psycopg2.extras import execute_values
+
+    cols = METRIC_COLUMNS + [SOURCE_COLUMN]
     assignments = ", ".join(f"{c} = EXCLUDED.{c}" for c in cols)
-    placeholders = ", ".join(["%s"] * (len(cols) + 1))
+    values = [(day, *(metrics.get(c) for c in cols)) for day, metrics in days]
     with conn.cursor() as cur:
-        cur.execute(
-            f"INSERT INTO dms_extreme_daily (trade_date, {', '.join(cols)}) "
-            f"VALUES ({placeholders}) "
-            f"ON CONFLICT (trade_date) DO UPDATE SET {assignments}, updated_at = NOW()",
-            [trade_date] + [metrics[c] for c in cols],
-        )
+        execute_values(cur, f"INSERT INTO dms_extreme_daily (trade_date, {', '.join(cols)}) VALUES %s "
+                       f"ON CONFLICT (trade_date) DO UPDATE SET {assignments}, updated_at = NOW()",
+                       values, page_size=1000)
 
 
 def load_history(conn, asof: date) -> pd.DataFrame:
@@ -386,13 +404,13 @@ def load_history(conn, asof: date) -> pd.DataFrame:
         cur.execute(
             f"SELECT trade_date, {', '.join(METRIC_COLUMNS)}, {SOURCE_COLUMN} "
             "FROM dms_extreme_daily WHERE trade_date <= %s ORDER BY trade_date DESC LIMIT %s",
-            (asof, ROLL_WINDOW),
+            (asof, ROLL_WINDOW + HISTORY_DAYS - 1),
         )
         rows = cur.fetchall()
     df = pd.DataFrame(list(reversed(rows)), columns=["trade_date"] + METRIC_COLUMNS + [SOURCE_COLUMN])
     for col in METRIC_COLUMNS:
         if col != "index_high20":
-            df[col] = pd.to_numeric(df[col], errors="coerce")
+            df[col] = pd.to_numeric(df[col], errors="coerce").replace([math.inf, -math.inf], math.nan)
     return df
 
 
@@ -405,7 +423,7 @@ def quantile_or_fallback(history: pd.DataFrame, column: str, q: float,
     实测只有 260 天历史时，"距 250 日高点回撤的 10 分位"只有 −6.6%，宽度 86% 的
     日子照样能命中出清腿，读数就废了。攒满 500 天后完全交给滚动分位。
     """
-    series = history[column].dropna() if column in history.columns else pd.Series(dtype=float)
+    series = history[column].tail(ROLL_WINDOW).replace([math.inf, -math.inf], math.nan).dropna() if column in history.columns else pd.Series(dtype=float)
     n = int(len(series))
     if n < ROLL_MIN:
         return {"value": FALLBACK[fallback_key], "source": "fixed_fallback", "sample_days": n}
@@ -425,43 +443,42 @@ def breadth_divergence(history: pd.DataFrame) -> Dict[str, Any]:
     """指数创 20 日新高但站上 60 日线占比比上一次新高时明显更低，粘性 15 日。"""
     if history.empty or "index_high20" not in history.columns:
         return {"hit": False, "reason": "no history"}
-    last_breadth: Optional[float] = None
-    flags: List[bool] = []
-    detail: Optional[Dict[str, Any]] = None
-    for _, r in history.iterrows():
-        hit = False
-        if bool(r["index_high20"]) and pd.notna(r["breadth_ma60"]):
-            b = float(r["breadth_ma60"])
-            if last_breadth is not None and b < last_breadth - BREADTH_DROP_PCT:
-                hit = True
-                detail = {"date": str(r["trade_date"]), "breadth_now": round(b, 2),
-                          "breadth_prev_high": round(last_breadth, 2)}
-            last_breadth = b
-        flags.append(hit)
-    sticky = any(flags[-DIVERGENCE_STICKY:])
-    return {"hit": bool(sticky), "last_divergence": detail}
+    highs = history.loc[history["index_high20"].eq(True) & history["breadth_ma60"].notna()]
+    previous = highs["breadth_ma60"].shift()
+    hits = highs.loc[highs["breadth_ma60"] < previous - BREADTH_DROP_PCT]
+    if hits.empty:
+        return {"hit": False, "last_divergence": None}
+    last = hits.iloc[-1]
+    return {"hit": last["trade_date"] >= history["trade_date"].iloc[-min(len(history), DIVERGENCE_STICKY)],
+            "last_divergence": {"date": str(last["trade_date"]), "breadth_now": round(last["breadth_ma60"], 2),
+                                "breadth_prev_high": round(previous.loc[last.name], 2)}}
+
+
+THRESHOLDS = {
+    "w1": ("breadth_ma20", 0.05, "w1_breadth_ma20", "le"),
+    "w2": ("limit_down_share", 0.97, "w2_limit_down_share", "ge"),
+    "w3": ("new_low_share", 0.95, "w3_new_low_share", "ge"),
+    "w4": ("margin_bp", 0.05, "w4_margin_bp", "le"),
+    "w5": ("index_dd250", 0.10, "w5_index_dd250", "le"),
+    "w6": ("median_dd250", 0.10, "w6_median_dd250", "le"),
+    "p3": ("rzye_chg20", 0.90, "p3_rzye_chg20", "ge"),
+    "p5": ("breadth_ma20", 0.95, "p5_breadth_ma20", "ge"),
+}
 
 
 def score(history: pd.DataFrame, today: Dict[str, Any]) -> Dict[str, Any]:
     # w5 的分位只在与当日同源的历史行上算，避免换腿后把两把尺子混在一起
+    history = history.tail(ROLL_WINDOW)
     same_source = history
     src_today = today.get(SOURCE_COLUMN)
-    if src_today and SOURCE_COLUMN in history.columns:
+    if pd.notna(src_today) and src_today and SOURCE_COLUMN in history.columns:
         same_source = history[history[SOURCE_COLUMN] == src_today]
-    thr = {
-        "w1": quantile_or_fallback(history, "breadth_ma20", 0.05, "w1_breadth_ma20", "le"),
-        "w2": quantile_or_fallback(history, "limit_down_share", 0.97, "w2_limit_down_share", "ge"),
-        "w3": quantile_or_fallback(history, "new_low_share", 0.95, "w3_new_low_share", "ge"),
-        "w4": quantile_or_fallback(history, "margin_bp", 0.05, "w4_margin_bp", "le"),
-        "w5": quantile_or_fallback(same_source, "index_dd250", 0.10, "w5_index_dd250", "le"),
-        "w6": quantile_or_fallback(history, "median_dd250", 0.10, "w6_median_dd250", "le"),
-        "p3": quantile_or_fallback(history, "rzye_chg20", 0.90, "p3_rzye_chg20", "ge"),
-        "p5": quantile_or_fallback(history, "breadth_ma20", 0.95, "p5_breadth_ma20", "ge"),
-    }
+    thr = {key: quantile_or_fallback(same_source if key == "w5" else history, col, q, fallback, op)
+           for key, (col, q, fallback, op) in THRESHOLDS.items()}
 
     def leg(key: str, value: Optional[float], op: str, label: str) -> Dict[str, Any]:
         line = thr[key]["value"]
-        if value is None:
+        if pd.isna(value) or not math.isfinite(value):
             return {"leg": key, "label": label, "hit": None, "reason": "读数缺失",
                     "threshold": line, "threshold_source": thr[key]["source"]}
         hit = value <= line if op == "le" else value >= line
@@ -481,13 +498,13 @@ def score(history: pd.DataFrame, today: Dict[str, Any]) -> Dict[str, Any]:
     limit_up_hist = history["limit_up_share"].dropna() if "limit_up_share" in history else pd.Series(dtype=float)
     p2_hit: Optional[bool] = None
     p2_detail: Dict[str, Any] = {}
-    if len(limit_up_hist) >= 20:
+    if len(limit_up_hist) >= 20 and jsonable(today.get("limit_up_share")) is not None:
         ma5, ma20 = limit_up_hist.tail(5).mean(), limit_up_hist.tail(20).mean()
-        near_high = bool(history["index_high20"].tail(10).astype(bool).any())
+        near_high = bool(history["index_high20"].tail(10).astype("boolean").fillna(False).any())
         p2_hit = bool(ma5 < ma20 and near_high)
         p2_detail = {"limit_up_ma5": round(float(ma5), 3), "limit_up_ma20": round(float(ma20), 3),
                      "index_high20_within_10d": near_high}
-    amt = today.get("amt_ratio_5_20")
+    amt = jsonable(today.get("amt_ratio_5_20"))
 
     top_legs = [
         {"leg": "p1", "label": "宽度背离（指数新高但宽度走低）", "hit": div["hit"],
@@ -536,23 +553,126 @@ def compute_day(conn, asof: date) -> Dict[str, Any]:
     window = trading_days(conn, asof, HIGH_WINDOW)
     if not window:
         return {"available": False, "reason": "stock_daily has no rows on or before asof"}
-    agg = stock_aggregates(conn, asof, window)
-    mkt = market_row(conn, asof)
-    mgn = margin_metrics(conn, asof)
-    idx = index_metrics(conn, asof)
+    ref_date = window[-1]
+    return _combine(ref_date, stock_aggregates(conn, ref_date, window), market_row(conn, ref_date),
+                    margin_metrics(conn, ref_date), index_metrics(conn, ref_date))
+
+
+def _combine(ref_date, agg, mkt, mgn, idx):
+    if mkt.get("trade_date") != ref_date:
+        mkt = {"available": False, "reason": "market_history missing for reference date"}
+    current_index = idx.get("index_data_date") == ref_date
     metrics: Dict[str, Any] = {}
-    for block in (agg, mkt, mgn, idx):
+    for block in (agg, mkt, mgn, idx if current_index else {}):
         if block.get("available"):
             for key in METRIC_COLUMNS:
                 if key in block and block[key] is not None:
                     metrics[key] = block[key]
     if agg.get("available"):
         metrics["universe"] = agg.get("universe")
-    if idx.get("available"):
+    if current_index and idx.get("available"):
         metrics[SOURCE_COLUMN] = idx.get("index_source")
-    return {"available": bool(metrics), "trade_date": window[-1], "metrics": metrics,
+    return {"available": bool(metrics), "trade_date": ref_date, "metrics": metrics,
             "sub_blocks": {"stock_aggregates": agg, "market_row": mkt,
                            "margin": mgn, "index": idx}}
+
+
+def _rolling_stocks(closes):
+    result = pd.DataFrame(index=closes.index)
+    result["universe"] = closes.count(axis=1)
+    for field, window, method in (("breadth_ma20", 20, "mean"), ("breadth_ma60", 60, "mean"),
+                                  ("new_low_share", 60, "min")):
+        threshold = getattr(closes.rolling(window), method)()
+        valid = threshold.notna() & closes.notna()
+        hit = closes.le(threshold) if method == "min" else closes.gt(threshold)
+        result[field] = (100 * hit.sum(axis=1) / valid.sum(axis=1)).round(2)
+    high = closes.rolling(HIGH_WINDOW, min_periods=200).max()
+    result["median_dd250"] = ((closes / high.where(high > 0) - 1) * 100).median(axis=1).round(2)
+    return result
+
+
+def _backfill(conn, asof, count):
+    days = trading_days(conn, asof, count + HIGH_WINDOW)
+    if not days:
+        return {"available": False, "reason": "no stock_daily history"}
+    target_start = days[max(0, len(days) - count)]
+    # Stream one cross-section at a time. The rolling calculations need only the
+    # price matrix, not millions of Python (date, code, Decimal) tuples.
+    with conn.cursor(name="extreme_adjusted_prices") as cur:
+        cur.itersize = 8
+        cur.execute("""SELECT d.trade_date, ARRAY_AGG(d.ts_code ORDER BY d.ts_code),
+                              ARRAY_AGG((d.close * COALESCE(NULLIF(a.adj_factor, 'NaN'), 1.0))::float8 ORDER BY d.ts_code)
+                       FROM stock_daily d LEFT JOIN stock_adj_factor a USING (ts_code, trade_date)
+                       WHERE d.trade_date BETWEEN %s AND %s AND d.close IS NOT NULL AND d.close <> 'NaN'
+                       GROUP BY d.trade_date""", (days[0], days[-1]))
+        prices = pd.DataFrame.from_dict(
+            {d: pd.Series(closes, index=codes) for d, codes, closes in cur}, orient="index"
+        ).reindex(days)
+    stocks = _rolling_stocks(prices)
+    del prices
+
+    with conn.cursor() as cur:
+        codes = [code for chain in BENCHMARK_CHAIN for code in chain]
+        cur.execute("""SELECT code, trade_date, close FROM unnest(%s::text[]) code
+                       CROSS JOIN LATERAL (
+                           (SELECT trade_date, close FROM stock_index_daily WHERE ts_code = code
+                            AND trade_date < %s AND close IS NOT NULL AND close <> 'NaN' ORDER BY trade_date DESC LIMIT %s)
+                           UNION ALL
+                           SELECT trade_date, close FROM stock_index_daily WHERE ts_code = code
+                           AND trade_date BETWEEN %s AND %s AND close IS NOT NULL AND close <> 'NaN'
+                       ) observations""", (codes, target_start, HIGH_WINDOW, target_start, days[-1]))
+        indexes = {}
+        for code, d, close in cur.fetchall():
+            indexes.setdefault(code, {})[d] = float(close)
+
+        # Preserve exact stale-index lag even when a benchmark stopped before the warmup window.
+        market_start = min([target_start] + [min(series) for series in indexes.values()])
+        cur.execute("""SELECT * FROM (
+                        (SELECT date, rise, fall, flat, limit_up, limit_down, amount FROM market_history
+                         WHERE date < %s ORDER BY date DESC LIMIT 21)
+                        UNION ALL
+                        SELECT date, rise, fall, flat, limit_up, limit_down, amount FROM market_history
+                        WHERE date BETWEEN %s AND %s) market ORDER BY date""",
+                    (market_start, market_start, days[-1]))
+        market = cur.fetchall()
+        # Missing exchange rows can move the 21st complete observation outside the stock window.
+        prior_margin = MARGIN_SQL.format(lower_bound="")
+        recent_margin = MARGIN_SQL.format(lower_bound="AND trade_date >= %s")
+        cur.execute(f"({prior_margin} ORDER BY trade_date DESC LIMIT 21) UNION ALL "
+                    f"({recent_margin}) ORDER BY trade_date", (target_start, days[-1], target_start))
+        margin = cur.fetchall()
+    chains = []
+    for codes in BENCHMARK_CHAIN:
+        merged = {}
+        for code in reversed(codes):
+            merged.update(indexes.get(code, {}))
+        dates = sorted(merged)
+        chains.append((codes, dates, [(d, merged[d]) for d in dates]))
+    market_dates = [r[0] for r in market]
+    margin_dates = [r[0] for r in margin]
+    batch = []
+    for pos in range(max(0, len(days) - count), len(days)):
+        day = days[pos]
+        stock = stocks.loc[day].to_dict()
+        agg = {k: (v if pd.notna(v) else None) for k, v in stock.items()}
+        agg.update(available=pos >= 20, universe=int(stock["universe"]),
+                   median_dd250_window_days=min(pos + 1, HIGH_WINDOW))
+        m = bisect_right(market_dates, day)
+        g = bisect_left(margin_dates, day)
+        candidates = []
+        for codes, dates, rows in chains:
+            end = bisect_right(dates, day)
+            candidates.append((codes, rows[max(0, end-HIGH_WINDOW):end]))
+        idx = _index_metrics(candidates, lambda d: m - bisect_right(market_dates, d))
+        today = _combine(day, agg, _market_metrics(market[max(0, m-21):m]),
+                         _margin_metrics(margin[max(0, g-21):g]), idx)
+        if today["available"]:
+            batch.append((day, today["metrics"]))
+        if batch and (len(batch) >= 1000 or day == days[-1]):
+            _upsert_batch(conn, batch)
+            conn.commit()
+            batch.clear()
+    return today
 
 
 def jsonable(value: Any) -> Any:
@@ -565,13 +685,15 @@ def jsonable(value: Any) -> Any:
         return {k: jsonable(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [jsonable(v) for v in value]
+    if pd.isna(value) or isinstance(value, float) and not math.isfinite(value):
+        return None
     if isinstance(value, (date, datetime)):
         return value.isoformat()
     if isinstance(value, (bool, int, float, str)) or value is None:
         return value
     if hasattr(value, "item"):          # numpy / pandas 标量
         try:
-            return value.item()
+            return jsonable(value.item())
         except Exception:  # noqa: BLE001
             pass
     return str(value)
@@ -591,19 +713,13 @@ def build_block(asof: Optional[str] = None, backfill: int = 0) -> Dict[str, Any]
     try:
         with get_connection() as conn:
             ensure_table(conn)
-            if backfill:
-                days = trading_days(conn, asof_date, backfill)
-                for i, d in enumerate(days):
-                    day = compute_day(conn, d)
-                    if day.get("available"):
-                        upsert_metrics(conn, day["trade_date"], day["metrics"])
-                    if (i + 1) % 20 == 0:
-                        print(f"[backfill] {i + 1}/{len(days)} ({d})", file=sys.stderr)
-            today = compute_day(conn, asof_date)
+            conn.commit()
+            today = _backfill(conn, asof_date, backfill) if backfill > 1 else compute_day(conn, asof_date)
             if not today.get("available"):
                 return {"available": False, "reason": today.get("reason", "no metrics computed"),
                         "sub_blocks": today.get("sub_blocks")}
-            upsert_metrics(conn, today["trade_date"], today["metrics"])
+            if backfill <= 1:
+                upsert_metrics(conn, today["trade_date"], today["metrics"])
             history = load_history(conn, asof_date)
     except Exception as exc:  # noqa: BLE001  研报不因这张卡失败而中断
         return {"available": False, "reason": f"extreme state unavailable: {exc}"}
@@ -656,20 +772,46 @@ def recent_scores(history: pd.DataFrame, days: int) -> List[Dict[str, Any]]:
 
     既用来判"近 10 日内是否进过出清区"，也是 HTML 极值轴时间轴的数据源。
     """
-    out: List[Dict[str, Any]] = []
-    for _, row in history.tail(days).iterrows():
-        day_metrics = {c: (float(row[c]) if pd.notna(row[c]) else None)
-                       for c in METRIC_COLUMNS if c != "index_high20"}
-        if SOURCE_COLUMN in history.columns:
-            day_metrics[SOURCE_COLUMN] = row[SOURCE_COLUMN]
-        past = history[history["trade_date"] <= row["trade_date"]]
-        s = score(past, day_metrics)
-        out.append({
-            "date": str(row["trade_date"]),
-            "washout": s["washout"]["score"],
-            "top": s["top"]["score"],
-        })
-    return out
+    if history.empty:
+        return []
+    history = history.reset_index(drop=True)
+    hits = pd.DataFrame(index=history.index)
+    for key, (col, q, fallback_key, op) in THRESHOLDS.items():
+        values = history[col].replace([math.inf, -math.inf], math.nan)
+        fallback = FALLBACK[fallback_key]
+
+        def threshold(series):
+            rolling = series.rolling(ROLL_WINDOW, min_periods=ROLL_MIN)
+            line = rolling.quantile(q).map(lambda x: round(x, 2))
+            capped = line.clip(upper=fallback) if op == "le" else line.clip(lower=fallback)
+            return line.where(rolling.count() >= ROLL_WINDOW, capped).fillna(fallback)
+
+        line = threshold(values)
+        if key == "w5" and SOURCE_COLUMN in history:
+            for source in history[SOURCE_COLUMN].dropna().unique():
+                mask = history[SOURCE_COLUMN].eq(source)
+                line.loc[mask] = threshold(values.where(mask)).loc[mask]
+        hits[key] = values.le(line) if op == "le" else values.ge(line)
+
+    high = history["index_high20"].eq(True)
+    breadth = history["breadth_ma60"].where(high)
+    prior = breadth.ffill().shift()
+    positions = pd.Series(history.index, dtype=float)
+    prior_pos = positions.where(breadth.notna()).ffill().shift()
+    divergence = breadth.lt(prior - BREADTH_DROP_PCT)
+    # A sticky event only counts while its preceding high is inside today's window.
+    hits["p1"] = prior_pos.where(divergence).rolling(DIVERGENCE_STICKY, min_periods=1).max().ge(
+        positions - ROLL_WINDOW + 1)
+    limit_up = history["limit_up_share"]
+    valid = limit_up.dropna()
+    declining = valid.rolling(5).mean().lt(valid.rolling(20).mean()).reindex(history.index)
+    hits["p2"] = (declining.eq(True) & high.rolling(10, min_periods=1).max().eq(1)
+                  & limit_up.rolling(ROLL_WINDOW, min_periods=1).count().ge(20))
+    hits["p4"] = history["amt_ratio_5_20"].ge(AMT_FEVER)
+    result = pd.DataFrame({"date": history["trade_date"].astype(str),
+                           "washout": hits.filter(regex="^w").sum(axis=1),
+                           "top": hits.filter(regex="^p").sum(axis=1)})
+    return result.tail(days).to_dict("records")
 
 
 def main() -> int:
@@ -679,7 +821,7 @@ def main() -> int:
                     help="先回填最近 N 个交易日的指标再出卡（首次使用建议 300）")
     args = ap.parse_args()
     block = build_block(args.asof, args.backfill)
-    print(json.dumps(block, ensure_ascii=False, indent=2, default=str))
+    print(json.dumps(block, allow_nan=False, ensure_ascii=False, indent=2, default=str))
     return 0 if block.get("available") else 1
 
 

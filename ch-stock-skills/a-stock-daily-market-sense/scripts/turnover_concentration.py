@@ -109,8 +109,11 @@ def trading_days(conn, asof: date, n: int) -> List[date]:
     """asof（含）往前的 n 个有全市场日线的交易日，升序。"""
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT DISTINCT trade_date FROM stock_daily WHERE trade_date <= %s "
-            "ORDER BY trade_date DESC LIMIT %s",
+            "SELECT cal_date FROM stock_trade_cal WHERE is_open = 1 "
+            "AND cal_date BETWEEN (SELECT MIN(trade_date) FROM stock_daily) "
+            "AND (SELECT MAX(trade_date) FROM stock_daily WHERE trade_date <= %s) "
+            "AND EXISTS (SELECT 1 FROM stock_daily WHERE trade_date = cal_date) "
+            "ORDER BY cal_date DESC LIMIT %s",
             (asof, n),
         )
         return sorted(row[0] for row in cur.fetchall())
@@ -124,41 +127,30 @@ def daily_concentration(conn, days: List[date]) -> pd.DataFrame:
     """
     warmup_days = trading_days(conn, days[0], ENV_WARMUP + 1)
     fetch_days = sorted(set(warmup_days[:-1] + days)) if warmup_days else list(days)
-    placeholders = ", ".join(["%s"] * len(fetch_days))
     with conn.cursor() as cur:
-        cur.execute(
-            f"SELECT trade_date, amount FROM stock_daily "
-            f"WHERE trade_date IN ({placeholders}) AND amount IS NOT NULL AND amount > 0",
-            fetch_days,
-        )
+        cur.execute("""
+            WITH ranked AS (
+                SELECT trade_date, amount,
+                       ROW_NUMBER() OVER (PARTITION BY trade_date ORDER BY amount DESC) AS rn,
+                       COUNT(*) OVER (PARTITION BY trade_date) AS universe
+                FROM stock_daily WHERE trade_date = ANY(%s)
+                  AND amount IS NOT NULL AND amount <> 'NaN' AND amount > 0
+            )
+            SELECT trade_date, universe, SUM(amount),
+                   SUM(amount) FILTER (WHERE rn <= CEIL(universe * 0.01 - 1e-9)),
+                   SUM(amount) FILTER (WHERE rn <= CEIL(universe * 0.05 - 1e-9))
+            FROM ranked GROUP BY trade_date, universe ORDER BY trade_date
+        """, (fetch_days,))
         rows = cur.fetchall()
-    if not rows:
+    daily = pd.DataFrame(rows, columns=["trade_date", "universe", "total_amt",
+                                        "head_amt_1pct", "head_amt_5pct"])
+    if daily.empty:
         return pd.DataFrame(columns=["trade_date"] + METRIC_COLUMNS)
-
-    df = pd.DataFrame(rows, columns=["trade_date", "amount"])
-    for col in ("trade_date",):
-        df[col] = df[col].astype(str)
-    df["amount"] = pd.to_numeric(df["amount"], errors="coerce")
-    df = df.dropna(subset=["amount"])
-
-    # 同日按成交额降序后 cumcount/cumsum，一次拿到任意 k 的头部合计
-    df = df.sort_values(["trade_date", "amount"], ascending=[True, False], kind="mergesort")
-    grp = df.groupby("trade_date", sort=True)["amount"]
-    df["rank"] = grp.cumcount() + 1
-    df["cum_amt"] = grp.cumsum()
-    total = grp.sum().rename("total")
-    universe = grp.size().rename("universe")
-    daily = pd.concat([universe, total], axis=1)
-
+    daily["trade_date"] = daily["trade_date"].astype(str)
+    daily = daily.set_index("trade_date").apply(pd.to_numeric)
     for suffix, p in P_LEVELS:
-        k = ceil_series(daily["universe"] * p)
-        daily[f"k_{suffix}"] = k
-        cum = df.set_index(["trade_date", "rank"])["cum_amt"]
-        head = cum.reindex([(d, int(kk)) for d, kk in k.items()])
-        daily[f"head_amt_{suffix}"] = head.values
-        daily[f"cr_{suffix}"] = 100.0 * daily[f"head_amt_{suffix}"] / daily["total"]
-
-    daily = daily.rename(columns={"total": "total_amt"})
+        daily[f"k_{suffix}"] = ceil_series(daily["universe"] * p)
+        daily[f"cr_{suffix}"] = 100 * daily[f"head_amt_{suffix}"] / daily["total_amt"]
     # 环境比值：当日总成交额 / 自身 20 日均（预热日参与均值，但不输出）
     ma20 = daily["total_amt"].rolling(ENV_WARMUP, min_periods=ENV_WARMUP).mean()
     daily["amt_env_ratio"] = (daily["total_amt"] / ma20).round(4)
@@ -212,17 +204,16 @@ def upsert_frame(conn, frame: pd.DataFrame) -> int:
             return str(value)
         return float(value)
 
-    rows = [[str(r["trade_date"])] + [coerce(c, r.get(c)) for c in cols]
-            for _, r in frame.iterrows()]
+    from psycopg2.extras import execute_values
+
+    rows = [(str(d), *(coerce(c, v) for c, v in zip(cols, values)))
+            for d, *values in frame[["trade_date", *cols]].itertuples(index=False, name=None)]
     assignments = ", ".join(f"{c} = EXCLUDED.{c}" for c in cols)
-    placeholders = ", ".join(["%s"] * (len(cols) + 1))
     with conn.cursor() as cur:
-        cur.executemany(
-            f"INSERT INTO dms_concentration_daily (trade_date, {', '.join(cols)}) "
-            f"VALUES ({placeholders}) "
+        execute_values(cur,
+            f"INSERT INTO dms_concentration_daily (trade_date, {', '.join(cols)}) VALUES %s "
             f"ON CONFLICT (trade_date) DO UPDATE SET {assignments}, updated_at = NOW()",
-            rows,
-        )
+            rows, page_size=1000)
     return len(rows)
 
 
@@ -232,7 +223,7 @@ def load_history(conn, asof: date) -> pd.DataFrame:
             f"SELECT trade_date, {', '.join(METRIC_COLUMNS)} "
             "FROM dms_concentration_daily WHERE trade_date <= %s "
             "ORDER BY trade_date DESC LIMIT %s",
-            (asof, ROLL_WINDOW + CONFIRM_WINDOW),
+            (asof, ROLL_WINDOW + max(CONFIRM_WINDOW, RECENT_DAYS)),
         )
         rows = cur.fetchall()
     df = pd.DataFrame(list(reversed(rows)), columns=["trade_date"] + METRIC_COLUMNS)
@@ -248,6 +239,8 @@ def load_history(conn, asof: date) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 def percentile_of(history: pd.Series, value: float, min_n: int = ROLL_MIN) -> Optional[float]:
     """value 在 history（不含当日）中的百分位分位，0~100。样本不足返回 None。"""
+    if pd.isna(value) or not math.isfinite(value):
+        return None
     series = history.dropna()
     if len(series) < min_n:
         return None
@@ -274,11 +267,10 @@ def conditional_percentile(history: pd.DataFrame, column: str, value: float,
 
 def growth(series: pd.Series, window: int) -> Optional[float]:
     """末值相对 window 日前的涨幅（%）。样本不足返回 None。"""
-    vals = series.dropna()
-    if len(vals) < window + 1:
+    if len(series) < window + 1:
         return None
-    base, last = float(vals.iloc[-(window + 1)]), float(vals.iloc[-1])
-    if base <= 0:
+    base, last = series.iloc[-(window + 1)], series.iloc[-1]
+    if pd.isna(base) or pd.isna(last) or base <= 0:
         return None
     return round(100.0 * (last / base - 1.0), 2)
 
@@ -309,6 +301,7 @@ STATE_LABELS = {
 }
 
 # HTML 轨迹图回看窗口：与极值卡 / 状态卡时间轴同宽（100 个交易日）
+MAX_INCREMENTAL_SESSIONS = 60
 RECENT_DAYS = 100
 
 
@@ -323,19 +316,18 @@ def recent_states(history: pd.DataFrame, days: int = RECENT_DAYS) -> List[Dict[s
         return out
     head = history["head_amt_1pct"]
     total = history["total_amt"]
-    head_g5 = (head / head.shift(PRIMARY_WINDOW) - 1.0) * 100.0
-    total_g5 = (total / total.shift(PRIMARY_WINDOW) - 1.0) * 100.0
+    head_g5 = (head / head.where(head > 0).shift(PRIMARY_WINDOW) - 1.0) * 100.0
+    total_g5 = (total / total.where(total > 0).shift(PRIMARY_WINDOW) - 1.0) * 100.0
     for pos in range(max(0, len(history) - days), len(history)):
         row = history.iloc[pos]
-        past = history.iloc[:pos]
+        past = history.iloc[max(0, pos - ROLL_WINDOW):pos]
         cr = row.get("cr_1pct")
         if pd.isna(cr):
             continue
         uncond_pct = percentile_of(past["cr_1pct"], float(cr))
         bucket = row.get("env_bucket")
-        if isinstance(bucket, float) and pd.isna(bucket):
+        if pd.isna(bucket):
             bucket = None
-        _cond, _src, _n = conditional_percentile(past, "cr_1pct", float(cr), bucket)
         head_amt = row.get("head_amt_1pct")
         head_pct = percentile_of(past["head_amt_1pct"], float(head_amt)) \
             if pd.notna(head_amt) else None
@@ -362,9 +354,10 @@ def reading_for(history: pd.DataFrame, suffix: str) -> Dict[str, Any]:
     if history.empty or pd.isna(history[cr_col].iloc[-1]):
         return {"available": False,
                 "reason": f"no {cr_col} reading for the latest day"}
+    history = history.tail(ROLL_WINDOW + 1)
     cr = float(history[cr_col].iloc[-1])
     bucket = history["env_bucket"].iloc[-1] if "env_bucket" in history else None
-    if isinstance(bucket, float) and pd.isna(bucket):
+    if pd.isna(bucket):
         bucket = None
 
     uncond_pct = percentile_of(history[cr_col].iloc[:-1], cr)
@@ -385,7 +378,7 @@ def reading_for(history: pd.DataFrame, suffix: str) -> Dict[str, Any]:
             "state": classify(uncond_pct, head_g, total_g, head_amt_pct),
         }
     state = windows["g5"]["state"]
-    confirmed = state != "normal" and state == windows["g20"]["state"]
+    confirmed = state not in ("normal", "insufficient_history") and state == windows["g20"]["state"]
 
     return {
         "available": True,
@@ -429,18 +422,16 @@ def build_block(asof: Optional[str] = None, backfill: int = 0) -> Dict[str, Any]
                 frame = compute_day_rows(conn, asof_date, backfill)
                 n = upsert_frame(conn, frame)
                 print(f"[backfill] upserted {n} days through {asof_date}", file=sys.stderr)
-            # 当日行：已有且未过期就复用，缺失则补算（增量路径只算一天）
-            with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT COUNT(*) FROM dms_concentration_daily WHERE trade_date = %s",
-                    (asof_date,),
-                )
-                have_today = bool(cur.fetchone()[0])
-            if not have_today:
-                last_days = trading_days(conn, asof_date, 1)
-                if last_days:
-                    frame = daily_concentration(conn, last_days)
-                    upsert_frame(conn, frame)
+            else:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT MAX(trade_date) FROM dms_concentration_daily WHERE trade_date <= %s",
+                                (asof_date,))
+                    max_stored = cur.fetchone()[0]
+                limit = min(MAX_INCREMENTAL_SESSIONS, (asof_date - max_stored).days + 1) if max_stored else 1
+                days = [d for d in trading_days(conn, asof_date, limit)
+                        if max_stored is None or d > max_stored]
+                if days:
+                    upsert_frame(conn, daily_concentration(conn, days))
             history = load_history(conn, asof_date)
     except Exception as exc:  # noqa: BLE001  研报不因这张卡失败而中断
         return {"available": False, "reason": f"turnover concentration unavailable: {exc}"}
@@ -491,13 +482,15 @@ def jsonable(value: Any) -> Any:
         return {k: jsonable(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [jsonable(v) for v in value]
+    if pd.isna(value) or isinstance(value, float) and not math.isfinite(value):
+        return None
     if isinstance(value, (date, datetime)):
         return value.isoformat()
     if isinstance(value, (bool, int, float, str)) or value is None:
         return value
     if hasattr(value, "item"):
         try:
-            return value.item()
+            return jsonable(value.item())
         except Exception:  # noqa: BLE001
             pass
     return str(value)
@@ -517,7 +510,7 @@ def main() -> int:
                     help="先回填最近 N 个交易日的指标再出卡（首次使用建议 500）")
     args = ap.parse_args()
     block = build_block(args.asof, args.backfill)
-    print(json.dumps(block, ensure_ascii=False, indent=2, default=str))
+    print(json.dumps(block, allow_nan=False, ensure_ascii=False, indent=2, default=str))
     return 0 if block.get("available") else 1
 
 

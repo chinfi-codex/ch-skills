@@ -366,3 +366,50 @@ def test_contract_requires_five_column_style_table():
     assert audit["detail"]["style_factors"]["table_columns"] == [
         "风格因子", "当前偏向", "20日", "60日", "延续还是在变",
     ]
+
+
+def test_valid_interval_qa_and_mixed_calendar_formats():
+    calendar = sf._to_calendar(["20240104", "2024-01-03", "20240102"])
+    frame = pd.DataFrame({"trade_date": calendar, "close": [1., 100., 101.]})
+    def validate(data, start="20240103"):
+        return sf.validate_series(data, calendar, calendar[-1], {"valid_from": start}, False)
+    _, qa = validate(frame)
+    assert (qa["rows"], qa["start"], qa["max_abs_daily_return_pct"]) == (2, "2024-01-03", 1.)
+    assert not validate(frame, "20250101")[1]["ok"]
+    assert not validate(frame.assign(close=[1, 2, np.inf]))[1]["ok"]
+    assert not validate(pd.concat([frame, frame.tail(1).assign(trade_date="20240101")]))[1]["ok"]
+
+
+def test_crosscheck_is_optional_and_deduplicates_positive_prices():
+    calendar = pd.date_range("2024-01-02", periods=3)
+    frame = pd.DataFrame({"trade_date": calendar, "close": [1, 2, 3]})
+    def load(other):
+        return sf.load_series("x", {"ts_code": "x", "bs_code": "y"}, {"tushare": lambda *_: frame},
+                              calendar, calendar[-1], False, lambda _: other)[1]
+    assert load(pd.DataFrame({"unrelated": [1]}))["ok"]
+    other = pd.concat([frame.assign(close=[0, 2, 3]), frame.tail(1)])
+    assert load(other)["crosscheck"]["overlap"] == 2
+
+
+def test_sign_agreement_preserves_unknown_and_tiny_changes():
+    assert sf.rotation_of([1, -1e-12, 1])[0] == "mixed"
+    assert sf._agree(2e-7, 1e-5) and sf._agree(-1e-12, 0)
+    assert sf._all_agree([True, None]) is None
+    assert sf._all_agree([None, False]) is False
+    prices = pd.DataFrame({"sh000852": [1.], "sh000300": [1.]})
+    result = sf.robustness_check(prices, {})
+    assert "方向冲突" not in result["note"]
+    assert result["direction_agrees_with_size"]["20"] is None
+
+
+def test_unrounded_total_return_and_missing_horizons():
+    weights = sf.TR_WEIGHTS["size"]
+    days = pd.bdate_range("2023-01-01", periods=21)
+    prices = pd.DataFrame(1., columns=list(weights), index=days)
+    key = next(k for k, weight in weights.items() if weight > 0)
+    prices.loc[days[-1], key] += 1e-8
+    _, reading = sf.compute_total_return("size", prices, {"relative_10d_pct": 1e-8,
+                                                          "relative_20d_pct": 1e-8})
+    assert reading["relative_20d_pct"] == 0.0
+    assert reading["direction_agrees_with_price"]["20"] is True
+    assert reading["all_directions_agree"] is None

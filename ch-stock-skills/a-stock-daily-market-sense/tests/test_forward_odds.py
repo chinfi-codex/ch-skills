@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import sys
 import unittest
+from contextlib import contextmanager
+from unittest.mock import MagicMock, patch
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -209,10 +211,6 @@ class TopSideTest(unittest.TestCase):
             self.assertNotIn("horizons", entry, "顶部侧不得输出方向分布")
             self.assertIn("drawdown", entry, "顶部侧必须输出回撤风险分布")
             self.assertIn("direction_note", entry)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 # ---------------------------------------------------------------------------
@@ -456,6 +454,9 @@ class ExtremeStateSchemaTest(unittest.TestCase):
             def execute(self, sql, *_args):
                 statements.append(sql)
 
+            def fetchone(self):
+                return None
+
         class Connection:
             @staticmethod
             def cursor():
@@ -477,3 +478,75 @@ class HistoryWindowTest(unittest.TestCase):
         self.assertEqual(esc.HISTORY_DAYS, fo.HISTORY_DAYS)
         self.assertEqual(tsc.HISTORY_DAYS, fo.HISTORY_DAYS)
         self.assertEqual(tc.RECENT_DAYS, fo.HISTORY_DAYS)
+
+
+class WindowAndSamplingTest(unittest.TestCase):
+    def test_rank_and_quantile_use_same_finite_prior_window(self):
+        s = pd.Series(np.tile(np.arange(17), 35), dtype=float)
+        s.iloc[::53] = np.nan
+        s.iloc[420] = np.inf
+        ranks, quantiles = fo._rolling_pct_rank(s), fo._rolling_quantile(s, .05)
+        for i in range(len(s)):
+            prior = s.iloc[max(0, i - fo.ROLL_WINDOW):i]
+            prior = prior[np.isfinite(prior)]
+            if len(prior) < fo.ROLL_MIN:
+                self.assertTrue(np.isnan(ranks[i]) and np.isnan(quantiles[i]))
+                continue
+            self.assertAlmostEqual(quantiles[i], prior.quantile(.05))
+            if np.isfinite(s[i]):
+                self.assertAlmostEqual(ranks[i], (prior < s[i]).mean())
+            else:
+                self.assertTrue(np.isnan(ranks[i]))
+
+    def test_pulse_requires_all_readings(self):
+        raw = _frame(600)
+        raw.loc[300:319, "amount"] = 0
+        raw.loc[450, ["rise", "fall", "flat"]] = 0
+        raw.loc[460, "limit_down"] = np.nan
+        raw.loc[470, "amount"] = np.inf
+        df = fo.add_features(raw)
+        self.assertFalse(df.loc[[320, 450, 460, 470], "pulse_ready"].any())
+        self.assertFalse(df["bench_high20_10d"].iloc[:9].any())
+
+    def test_raw_events_at_tail_do_not_count_as_mature_drawdowns(self):
+        df = fo.add_features(_frame(600))
+        valid = df["pulse_ready"]
+        mask = pd.Series(False, index=df.index)
+        mask.iloc[-1] = True
+        spec = {"key": "x", "label": "x", "side": "top", "note": "", "mask": mask}
+        entry = fo.evaluate_signal(df, spec, valid, np.random.default_rng(1), False)
+        self.assertEqual(entry["sample"]["events"], 1)
+        self.assertEqual(entry["gate_detail"]["min_events"]["actual"], 0)
+
+    def test_compute_runs_between_read_and_write_connections(self):
+        events = []
+        @contextmanager
+        def connection():
+            events.append("open")
+            yield object()
+            events.append("close")
+        def compute(*_):
+            events.append("compute")
+            return {"available": True}
+        with patch.object(fo, "get_connection", connection), patch.object(fo, "BACKEND", object()), \
+             patch.object(fo, "load_market_frame", return_value=_frame(1)), \
+             patch.object(fo, "_compute", compute), patch.object(fo, "_persist"):
+            self.assertTrue(fo.build_block("20230101")["available"])
+        self.assertEqual(events, ["open", "close", "compute", "open", "close"])
+        conn = MagicMock()
+        conn.cursor.side_effect = RuntimeError("fixture write error")
+        with patch("builtins.print"):
+            fo._persist(conn, {"available": True})
+        conn.rollback.assert_called_once_with()
+
+    def test_sampling_no_replacement_and_plus_one_floor(self):
+        pool = np.arange(100.)
+        for k in (3, 75):
+            observed = np.full(k, pool[-1])
+            stats = fo.permutation_p(observed, pool, np.random.default_rng(1))
+            self.assertEqual(stats["p_mean"], round(1 / (fo.PERM_DRAWS + 1), 6))
+            self.assertEqual(stats, fo.permutation_p(observed, pool, np.random.default_rng(1)))
+
+
+if __name__ == "__main__":
+    unittest.main()

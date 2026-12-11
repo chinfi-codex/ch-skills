@@ -132,6 +132,7 @@ PG_POOL_MAX = _read_int_env("ALPHA_PG_POOL_MAX", 8)
 # ---------------------------------------------------------------------------
 _pg_pool = None
 _pool_lock = threading.RLock()
+_close_lock = threading.Lock()
 _pool_slots = threading.BoundedSemaphore(PG_POOL_MAX)
 
 
@@ -221,13 +222,12 @@ def close_pool() -> None:
     Call this at script shutdown or between test cases to release
     PostgreSQL connections immediately.
     """
-    global _pg_pool, _pool_slots
-    with _pool_lock:
+    global _pg_pool
+    # Serialize shutdowns so two drainers cannot each hold half the permits.
+    with _close_lock, _drained_slots(_pool_slots), _pool_lock:
         if _pg_pool is not None:
-            with _drained_slots(_pool_slots):
-                _pg_pool.closeall()
-                _pg_pool = None
-                _pool_slots = threading.BoundedSemaphore(PG_POOL_MAX)
+            _pg_pool.closeall()
+            _pg_pool = None
 
 
 # ---------------------------------------------------------------------------
@@ -253,11 +253,9 @@ def get_connection(db_path: str | None = None) -> Generator[Any, None, None]:
         finally:
             conn.close()
     else:
-        with _pool_lock:
-            pool = _get_pool()
-            slots = _pool_slots
-            slots.acquire()
+        _pool_slots.acquire()
         try:
+            pool = _get_pool()
             conn = pool.getconn()
             try:
                 yield conn
@@ -269,7 +267,7 @@ def get_connection(db_path: str | None = None) -> Generator[Any, None, None]:
             finally:
                 pool.putconn(conn, close=bool(conn.closed))
         finally:
-            slots.release()
+            _pool_slots.release()
 
 
 # ---------------------------------------------------------------------------

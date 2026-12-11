@@ -22,6 +22,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+import numpy as np
+
 import market_panel
 
 
@@ -32,8 +34,10 @@ DEFAULT_REPORTS_DIR = SKILL_ROOT / "reports"
 
 def _json_dumps(value, **options):
     def clean(item):
-        if isinstance(item, float) and not math.isfinite(item):
-            return None
+        if isinstance(item, (float, np.floating)):
+            return float(item) if math.isfinite(item) else None
+        if isinstance(item, np.generic):
+            return item.item()
         if isinstance(item, dict):
             return {key: clean(v) for key, v in item.items()}
         if isinstance(item, (tuple, list)):

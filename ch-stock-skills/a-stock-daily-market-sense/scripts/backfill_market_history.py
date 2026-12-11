@@ -370,7 +370,8 @@ def main() -> int:
         filled = sum(1 for v in circ_col if pd.notna(v) and v != "")
         print(f"[circ-mv] 回填后 {filled}/{len(frame)} 行有流通市值（窗口 {len(circ_days)} 天）", flush=True)
 
-    market_panel.write_market_history_df(frame.loc[in_window], end_date=args.end)
+    output = frame.loc[in_window] if market_panel.BACKEND == market_panel.Backend.POSTGRESQL else frame
+    market_panel.write_market_history_df(output, end_date=args.end)
     print(f"[done] market_history 现有 {len(frame)} 行", flush=True)
     return 0
 

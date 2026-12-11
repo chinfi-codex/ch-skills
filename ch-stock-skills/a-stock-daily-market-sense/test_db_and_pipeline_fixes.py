@@ -141,7 +141,7 @@ def test_partial_backfill_preserves_other_dates_and_batches_margin():
     pro = MagicMock()
     pro.trade_cal.return_value = pd.DataFrame({"cal_date": ["20260601", "20260602"]})
     with patch.object(sys, "argv", ["backfill", "--start", "2026-06-02", "--end", "2026-06-02"]), patch.object(
-            backfill, "BACKEND", adapter.Backend.POSTGRESQL), patch.object(panel, "get_pro", return_value=pro), patch.object(
+            backfill, "BACKEND", adapter.Backend.POSTGRESQL), patch.object(panel, "BACKEND", panel.Backend.POSTGRESQL), patch.object(panel, "get_pro", return_value=pro), patch.object(
             panel, "load_market_history_df", return_value=existing), patch.object(backfill, "fetch_margin", return_value=margin) as fetch, patch.object(
             panel, "write_dataset") as detail, patch.object(panel, "write_market_history_df") as save:
         assert backfill.main() == 0
@@ -152,6 +152,11 @@ def test_partial_backfill_preserves_other_dates_and_batches_margin():
         assert saved.iloc[0]["融资净买入"] == 10 and saved.iloc[0]["融资余额"] == 300
         assert saved.iloc[0]["融资数据日"] == "2026/06/01"
         assert existing["融资净买入"].tolist() == [11., 22., 33.]
+        with patch.object(panel, "BACKEND", adapter.Backend.SQLITE):
+            assert backfill.main() == 0
+            csv_frame = save.call_args.args[0]
+            assert csv_frame["融资净买入"].tolist() == [11., 10., 33.]
+            assert csv_frame["融资数据日"].tolist() == ["old1", "2026/06/01", "old3"]
     margin.loc[0, "rzche"] = None
     assert not backfill.complete_margin_days(margin)
 
@@ -217,8 +222,8 @@ def test_sentiment_zero_breadth_and_incomplete_margin():
 
 def test_jrj_null_times_and_sohu_year_rollover():
     with patch.object(panel, "requests") as http:
-        http.post.return_value.json.return_value = {"code": 20000, "data": {"list": [{"zdttm": None}, {"zdttm": 93000}]}}
-        assert panel.fetch_jrj_limit_up_records("20260102")[0][0]["zdttm"] == 93000
+        http.post.return_value.json.return_value = {"code": 20000, "data": {"list": [{"zdttm": None}, {"zdttm": 93000}, {"zdttm": 0}]}}
+        assert [r["zdttm"] for r in panel.fetch_jrj_limit_up_records("20260102")[0]] == [0, 93000, None]
         http.post.return_value.json.return_value = {"code": 20000, "data": None}
         assert panel.fetch_jrj_limit_up_records("20260102") == ([], None)
         cells = ["12/31"] + ["1"] * 13
@@ -385,3 +390,91 @@ def test_monthly_pivot_only_uses_declared_lookback_and_reports_failed_fetches():
         assert result["summary"]["survivors_failed"] == 1
         assert result["candidates"][0]["base_top_pivot"] == 10
         assert len(result["monthly_series_by_ts_code"]["A"]["records"]) == 5
+
+
+def test_pool_shutdown_under_contention_leaves_mutex_free_and_slots_reusable():
+    ready = threading.Barrier(3)
+    release = threading.Event()
+    waiting = threading.Event()
+    draining = threading.Event()
+
+    class ObservedSlots(threading.BoundedSemaphore):
+        def acquire(self, *args, **kwargs):
+            if threading.current_thread().name == "borrower":
+                waiting.set()
+            if threading.current_thread().name == "closer":
+                draining.set()
+            return super().acquire(*args, **kwargs)
+
+    slots = ObservedSlots(2)
+    pools = MagicMock()
+    def create_pool(**kwargs):
+        pool = MagicMock()
+        pool.getconn.side_effect = lambda: MagicMock(closed=0)
+        return pool
+    pools.ThreadedConnectionPool.side_effect = create_pool
+
+    def hold():
+        with db_core.get_connection():
+            ready.wait(timeout=3)
+            assert release.wait(5)
+
+    def borrow():
+        threading.current_thread().name = "borrower"
+        with db_core.get_connection():
+            pass
+
+    def close():
+        threading.current_thread().name = "closer"
+        db_core.close_pool()
+
+    with patch.multiple(db_core, BACKEND=db_core.Backend.POSTGRESQL, PG_POOL_MAX=2,
+                        _pg_pool=None, _pg_pool_mod=pools, _pool_slots=slots), ThreadPoolExecutor(4) as executor:
+        holders = [executor.submit(hold) for _ in range(2)]
+        ready.wait(timeout=3)
+        old_pool = db_core._pg_pool
+        try:
+            borrower = executor.submit(borrow)
+            assert waiting.wait(2)
+            closer = executor.submit(close)
+            assert draining.wait(2)
+            assert db_core._pool_lock.acquire(timeout=1)
+            db_core._pool_lock.release()
+            old_pool.closeall.assert_not_called()
+        finally:
+            release.set()
+        for future in [*holders, borrower, closer]:
+            future.result(timeout=3)
+        old_pool.closeall.assert_called_once()
+        assert db_core._pool_slots is slots
+        with db_core.get_connection():
+            assert db_core._pg_pool is not old_pool
+
+
+def test_date_normalization_preserves_frame_unless_inplace_requested():
+    df = pd.DataFrame({"trade_date": ["2026-03-09"]})
+    result = adapter._normalize_date_columns(df)
+    assert result.iloc[0, 0] == "20260309" and df.iloc[0, 0] == "2026-03-09"
+    assert adapter._normalize_date_columns(df, inplace=True) is df
+    assert df.iloc[0, 0] == "20260309"
+
+
+def test_nested_numpy_json_scalars():
+    data = {"items": (np.float32(np.inf), np.float64(np.nan), np.float32(1.5), np.int32(8), np.bool_(True))}
+    assert json.loads(runner._json_dumps(data)) == {"items": [None, None, 1.5, 8, True]}
+
+
+def test_explicit_empty_recent_leaders_and_monthly_panel_without_history():
+    evidence = {"money_effect_samples": {"candidates": [{"ts_code": "A"}]},
+                "volume_decline_samples": {"candidates": [{"ts_code": "A"}]}}
+    assert panel.build_assembled_checks(evidence)["m3_m4_overlap"]["count"] == 1
+    evidence["recent_money_effect_leaders"] = []
+    assert panel.build_assembled_checks(evidence)["m3_m4_overlap"]["count"] == 0
+    target = pd.DataFrame({"ts_code": [None, "", "MISSING"], "trade_date": "20260601", "pct_chg": 10.,
+                           "close": 10., "amount": 1000., "history_days": 200})
+    history = target.tail(1).assign(ts_code="OTHER")
+    monthly = pd.DataFrame({"trade_date": ["20260131", "20260228", "20260331"], "close": 8., "high": 9.})
+    with patch.object(panel, "fetch_stock_monthly", return_value={"MISSING": monthly}) as fetch:
+        result = panel.build_monthly_base_breakout_samples(history, "20260601", 3, pro=object(), target_panel=target)
+        assert fetch.call_args.args[1] == ["MISSING"]
+        assert result["candidates"] == []

@@ -4441,7 +4441,7 @@ def fetch_jrj_limit_up_records(trade_date: str) -> Tuple[List[Dict[str, Any]], O
             records.extend(page_records)
             if len(page_records) < page_size:
                 break
-        records.sort(key=lambda item: safe_float(item.get("zdttm")) or 999999)
+        records.sort(key=lambda item: v if (v := safe_float(item.get("zdttm"))) is not None else 999999)
     except Exception as exc:
         return records, str(exc)
     return records, None
@@ -4585,7 +4585,8 @@ def build_monthly_base_breakout_samples(
     if target_rows.empty:
         return _result(True)
 
-    eligible = target_rows["pct_chg"].ge(up_threshold) & target_rows["close"].notna()
+    valid_code = target_rows["ts_code"].notna() & target_rows["ts_code"].astype(str).ne("")
+    eligible = valid_code & target_rows["pct_chg"].ge(up_threshold) & target_rows["close"].notna()
     if "history_days" in target_rows:
         eligible &= target_rows["history_days"].ge(120)
     prelim = target_rows.loc[eligible].nlargest(max_survivors, "amount").to_dict("records")
@@ -4631,7 +4632,9 @@ def build_monthly_base_breakout_samples(
             continue
 
         # 当前月 bar：用已加载日线本自然月（截至 target）合成。
-        sub = histories[code]
+        sub = histories.get(code)
+        if sub is None or sub.empty:
+            continue
         cur_daily = sub.loc[sub["trade_date"].str[:6].eq(target_date[:6])]
         cur_close = safe_float(row.get("close"))
         if cur_close is None and not cur_daily.empty:
@@ -5367,7 +5370,8 @@ def collect_candidate_codes(
 
 
 def build_assembled_checks(evidence: Dict[str, Any]) -> Dict[str, Any]:
-    money_records = evidence.get("recent_money_effect_leaders") or (evidence.get("money_effect_samples") or {}).get("candidates", [])
+    money_records = (evidence["recent_money_effect_leaders"] if "recent_money_effect_leaders" in evidence
+                     else (evidence.get("money_effect_samples") or {}).get("candidates", []))
     decline_records = (evidence.get("volume_decline_samples") or {}).get("candidates", [])
     decline_by_code = {item.get("ts_code"): item for item in decline_records if item.get("ts_code")}
     overlaps: List[Dict[str, Any]] = []

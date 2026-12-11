@@ -88,7 +88,7 @@ def read_frame(
         df = pd.read_sql(sql, conn, params=(trade_date,))
         if df.empty:
             return None
-        df = _normalize_date_columns(df)
+        df = _normalize_date_columns(df, inplace=True)
         # Validate field presence
         if fields:
             missing = [f for f in _split_fields(fields) if f not in df.columns]
@@ -159,7 +159,7 @@ def read_dataset(
         df = pd.read_sql(sql, conn, params=params)
         if df.empty:
             return None
-        df = _normalize_date_columns(df)
+        df = _normalize_date_columns(df, inplace=True)
         if fields:
             missing = [f for f in _split_fields(fields) if f not in df.columns]
             if missing:
@@ -228,7 +228,7 @@ def read_market_history() -> Optional["pd.DataFrame"]:
         return None
 
     with get_connection() as conn:
-        return _normalize_date_columns(pd.read_sql("SELECT * FROM market_history ORDER BY date", conn))
+        return _normalize_date_columns(pd.read_sql("SELECT * FROM market_history ORDER BY date", conn), inplace=True)
 
 
 def write_market_history(df: "pd.DataFrame") -> None:
@@ -296,10 +296,10 @@ def _normalize_date_series(series: "pd.Series") -> "pd.Series":
     return result
 
 
-def _normalize_date_columns(df: "pd.DataFrame") -> "pd.DataFrame":
+def _normalize_date_columns(df: "pd.DataFrame", inplace: bool = False) -> "pd.DataFrame":
     if df is None or df.empty:
         return df
-    out = df
+    out = df if inplace else df.copy()
     for column in DATE_COLUMNS.intersection(out.columns):
         out[column] = _normalize_date_series(out[column])
     return out

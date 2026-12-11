@@ -17,6 +17,10 @@ import json
 import os
 import sys
 import time
+import threading
+import tempfile
+
+import numpy as np
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -47,11 +51,13 @@ try:
 except ImportError:  # pragma: no cover - optional runtime dependency
     requests = None
 
+_bs_stdout_lock = threading.Lock()
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 _BUNDLED_SHARED = SCRIPT_DIR / "_shared"
 _DEV_SHARED = SCRIPT_DIR.parents[2] / "shared" / "data"
 sys.path.insert(0, str(_BUNDLED_SHARED if _BUNDLED_SHARED.exists() else _DEV_SHARED))
-from db_core import BACKEND, Backend
+from db_core import BACKEND, Backend, get_connection
 from db_adapter import (
     read_frame,
     write_frame,
@@ -258,7 +264,11 @@ def cache_dataset_file(endpoint: str, key: str) -> Path:
 
 def read_cached_dataset(endpoint: str, key: str, fields: Optional[str] = None) -> Optional[pd.DataFrame]:
     if BACKEND == Backend.POSTGRESQL:
-        return read_dataset(endpoint, key, fields)
+        try:
+            return read_dataset(endpoint, key, fields)
+        except Exception as exc:
+            print(f"[warn] {endpoint} cache read failed: {exc}", file=sys.stderr)
+            return None
 
     path = cache_dataset_file(endpoint, key)
     if not path.exists():
@@ -285,25 +295,49 @@ def write_cached_dataset(endpoint: str, key: str, df: pd.DataFrame) -> None:
     path = cache_dataset_file(endpoint, key)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        df.to_parquet(path, index=False)
+        if path.exists():
+            previous = pd.read_parquet(path)
+            df = pd.concat([previous, df], ignore_index=True)
+        keys = ["cal_date"] if endpoint == "trade_cal" else ["ts_code"]
+        if "trade_date" in df and "trade_date" not in keys:
+            keys.append("trade_date")
+        for date_col in {"cal_date", "trade_date"}.intersection(keys):
+            df = df.assign(**{date_col: _date_keys(df[date_col])})
+        df = df.drop_duplicates(keys, keep="last")
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+            temp_path = Path(tmp.name)
+        try:
+            df.to_parquet(temp_path, index=False)
+            os.replace(temp_path, path)
+        finally:
+            temp_path.unlink(missing_ok=True)
     except Exception as exc:
         print(f"[warn] failed to write cache {path}: {exc}", file=sys.stderr)
+
+
+def _date_keys(series):
+    text = series.astype("string").str.strip().fillna("")
+    slow = text.ne("") & ~text.str.fullmatch(r"[0-9]{8}")
+    if slow.any():
+        text.loc[slow] = text[slow].map({v: normalize_date(v) for v in text[slow].unique()})
+    return text
 
 
 def date_range_filter(df: pd.DataFrame, column: str, start_date: str, end_date: str) -> pd.DataFrame:
     if df is None or df.empty or column not in df.columns:
         return pd.DataFrame()
-    out = df.copy()
-    normalized_dates = out[column].apply(lambda value: normalize_date(value) if not pd.isna(value) else "")
-    out[column] = normalized_dates
-    return out.loc[(normalized_dates >= start_date) & (normalized_dates <= end_date)].copy()
+    dates = _date_keys(df[column])
+    keep = dates.between(start_date, end_date)
+    out = df.loc[keep].copy()
+    out[column] = dates[keep]
+    return out
 
 
 def missing_edge_ranges(df: pd.DataFrame, column: str, start_date: str, end_date: str) -> List[Tuple[str, str]]:
     if df is None or df.empty or column not in df.columns:
         return [(start_date, end_date)]
 
-    dates = df[column].apply(lambda value: normalize_date(value) if not pd.isna(value) else "")
+    dates = _date_keys(df[column])
     dates = dates.loc[dates != ""]
     if dates.empty:
         return [(start_date, end_date)]
@@ -314,7 +348,7 @@ def missing_edge_ranges(df: pd.DataFrame, column: str, start_date: str, end_date
         ranges.append((start_date, (ymd_to_dt(cached_min) - timedelta(days=1)).strftime("%Y%m%d")))
     if end_date > cached_max:
         ranges.append(((ymd_to_dt(cached_max) + timedelta(days=1)).strftime("%Y%m%d"), end_date))
-    return [(start, end) for start, end in ranges if start <= end]
+    return [(max(start, start_date), min(end, end_date)) for start, end in ranges if start <= end]
 
 
 def read_cached_frame(endpoint: str, trade_date: str, fields: str) -> Optional[pd.DataFrame]:
@@ -353,7 +387,11 @@ def write_cached_frame(endpoint: str, trade_date: str, df: pd.DataFrame) -> None
 def safe_float(value: Any) -> Optional[float]:
     if value is None or pd.isna(value):
         return None
-    return float(value)
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if np.isfinite(number) else None
 
 
 def nullable_value(value: Any) -> Any:
@@ -362,6 +400,12 @@ def nullable_value(value: Any) -> Any:
     if hasattr(value, "item"):
         return value.item()
     return value
+
+
+def _merge_cached_rows(frames, date_column, keys):
+    merged = pd.concat(frames, ignore_index=True)
+    merged[date_column] = _date_keys(merged[date_column])
+    return merged.drop_duplicates(keys, keep="last").sort_values(date_column)
 
 
 def fetch_trade_cal(
@@ -376,27 +420,33 @@ def fetch_trade_cal(
     cached = None if refresh_cache or not cache_enabled else read_cached_dataset("trade_cal", cache_key, fields)
     fetch_ranges = missing_edge_ranges(cached, "cal_date", start_date, end_date) if cached is not None else [(start_date, end_date)]
 
+    fetched = []
     frames: List[pd.DataFrame] = []
     if cached is not None and not cached.empty:
         frames.append(cached)
 
-    for fetch_start, fetch_end in fetch_ranges:
+    chunks = []
+    for start, end in fetch_ranges:
+        while start <= end:
+            stop = min(end, (ymd_to_dt(start) + timedelta(days=1999)).strftime("%Y%m%d"))
+            chunks.append((start, stop))
+            start = (ymd_to_dt(stop) + timedelta(days=1)).strftime("%Y%m%d")
+    for fetch_start, fetch_end in chunks:
         try:
             df = pro.trade_cal(exchange="", start_date=fetch_start, end_date=fetch_end, fields=fields)
         except Exception as exc:
             print(f"[warn] trade_cal failed for {fetch_start}-{fetch_end}: {exc}", file=sys.stderr)
             continue
         if df is not None and not df.empty:
+            fetched.append(df)
             frames.append(df)
 
     if not frames:
         return pd.DataFrame(columns=["cal_date", "is_open"])
 
-    merged = pd.concat(frames, ignore_index=True).drop_duplicates(subset=["cal_date"], keep="last")
-    merged["cal_date"] = merged["cal_date"].astype(str)
-    merged = merged.sort_values("cal_date")
-    if cache_enabled and not merged.empty:
-        write_cached_dataset("trade_cal", cache_key, merged)
+    merged = _merge_cached_rows(frames, "cal_date", ["cal_date"])
+    if cache_enabled and fetched:
+        write_cached_dataset("trade_cal", cache_key, _merge_cached_rows(fetched, "cal_date", ["cal_date"]))
     return date_range_filter(merged, "cal_date", start_date, end_date)
 
 
@@ -410,11 +460,13 @@ def fetch_trade_dates(
     refresh_cache: bool = False,
 ) -> Tuple[str, List[str]]:
     """Resolve the analysis trade date and lookback dates using Tushare trade_cal."""
+    if offset > 0 and not allow_future:
+        raise RuntimeError("Positive offset reads future data. Re-run with --allow-future only for post-hoc verification.")
     asof_dt = ymd_to_dt(asof)
-    start = (asof_dt - timedelta(days=max(lookback * 3, 260))).strftime("%Y%m%d")
+    start = (asof_dt - timedelta(days=max((lookback + max(0, -offset)) * 3, 260))).strftime("%Y%m%d")
     today = datetime.now().strftime("%Y%m%d")
     end_dt = max(asof_dt, ymd_to_dt(today))
-    end = (end_dt + timedelta(days=10)).strftime("%Y%m%d") if allow_future else today
+    end = (end_dt + timedelta(days=max(10, 3 * offset))).strftime("%Y%m%d") if allow_future else today
 
     cal = fetch_trade_cal(
         pro,
@@ -437,8 +489,6 @@ def fetch_trade_dates(
     anchor_index = open_dates.index(anchor)
     target_index = anchor_index + offset
 
-    if offset > 0 and not allow_future:
-        raise RuntimeError("Positive offset reads future data. Re-run with --allow-future only for post-hoc verification.")
     if target_index < 0 or target_index >= len(open_dates):
         raise RuntimeError(f"Offset {offset} from {anchor} is outside available trade calendar.")
 
@@ -494,13 +544,20 @@ def fetch_by_trade_dates(
 
     def fetch_one(trade_date: str) -> pd.DataFrame:
         try:
-            df = api(trade_date=trade_date, fields=fields)
+            try:
+                df = api(trade_date=trade_date, fields=fields)
+            except Exception:
+                time.sleep(max(0.25, sleep_seconds))
+                df = api(trade_date=trade_date, fields=fields)
         except Exception as exc:
             print(f"[warn] {endpoint} failed for {trade_date}: {exc}", file=sys.stderr)
             return pd.DataFrame()
         if df is not None and not df.empty:
             if cache_enabled:
-                write_cached_frame(endpoint, trade_date, df)
+                try:
+                    write_cached_frame(endpoint, trade_date, df)
+                except Exception as exc:
+                    print(f"[warn] {endpoint} cache write failed for {trade_date}: {exc}", file=sys.stderr)
             result = df
         else:
             result = pd.DataFrame()
@@ -580,7 +637,8 @@ def apply_qfq_adjustment(daily: pd.DataFrame, adj_factors: pd.DataFrame, target_
     adj["trade_date"] = adj["trade_date"].astype(str)
     adj["adj_factor"] = pd.to_numeric(adj["adj_factor"], errors="coerce")
     adj = adj.dropna(subset=["ts_code", "trade_date", "adj_factor"])
-    adj = adj.loc[adj["trade_date"] <= target_date].copy()
+    adj = adj.loc[(adj["trade_date"] <= target_date) & np.isfinite(adj["adj_factor"])
+                  & adj["adj_factor"].gt(0)].drop_duplicates(["ts_code", "trade_date"], keep="last")
     if adj.empty:
         metadata["reason"] = "no adj_factor rows on or before target date"
         return daily, metadata
@@ -594,19 +652,20 @@ def apply_qfq_adjustment(daily: pd.DataFrame, adj_factors: pd.DataFrame, target_
     merged = df.merge(adj[["ts_code", "trade_date", "adj_factor"]], on=["ts_code", "trade_date"], how="left")
     merged = merged.merge(latest, on="ts_code", how="left")
     merged["qfq_factor"] = merged["adj_factor"] / merged["base_adj_factor"]
-    valid_mask = merged["qfq_factor"].notna() & (merged["qfq_factor"] > 0)
+    valid_mask = np.isfinite(merged["qfq_factor"]) & (merged["qfq_factor"] > 0)
 
-    price_columns = [col for col in ("open", "high", "low", "close") if col in merged.columns]
+    price_columns = [col for col in ("open", "high", "low", "close", "pre_close") if col in merged.columns]
     for column in price_columns:
         merged[column] = pd.to_numeric(merged[column], errors="coerce")
         merged.loc[valid_mask, column] = merged.loc[valid_mask, column] * merged.loc[valid_mask, "qfq_factor"]
 
     merged = merged.sort_values(["ts_code", "trade_date"]).reset_index(drop=True)
-    if "close" in merged.columns:
-        grouped_close = merged.groupby("ts_code")["close"]
-        merged["pre_close"] = grouped_close.shift(1)
-        merged["change"] = merged["close"] - merged["pre_close"]
-        merged["pct_chg"] = (merged["close"] / merged["pre_close"] - 1.0) * 100.0
+    if {"close", "pre_close"}.issubset(merged):
+        change = merged["close"] - merged["pre_close"]
+        merged["change"] = change.fillna(merged["change"]) if "change" in merged else change
+        inferred = change / merged["pre_close"].where(merged["pre_close"] > 0) * 100
+        merged["pct_chg"] = (pd.to_numeric(merged["pct_chg"], errors="coerce").fillna(inferred)
+                             if "pct_chg" in merged else inferred)
 
     metadata.update({
         "adjusted": True,
@@ -624,8 +683,8 @@ def fetch_stock_basic(
     cache_enabled: bool = True,
     refresh_cache: bool = False,
 ) -> pd.DataFrame:
-    cached = None if refresh_cache or not cache_enabled else read_cached_dataset("stock_basic", "all", DEFAULT_STOCK_FIELDS)
-    if cached is not None and not cached.empty:
+    cached = None if not cache_enabled else read_cached_dataset("stock_basic", "all", DEFAULT_STOCK_FIELDS)
+    if not refresh_cache and cached is not None and not cached.empty:
         return cached
 
     try:
@@ -637,7 +696,9 @@ def fetch_stock_basic(
         return pd.DataFrame(columns=["ts_code", "name", "market", "list_date"])
     if df is not None and not df.empty and cache_enabled:
         write_cached_dataset("stock_basic", "all", df)
-    return df if df is not None else pd.DataFrame(columns=["ts_code", "name", "market", "list_date"])
+    if df is None or df.empty:
+        return cached if cached is not None else pd.DataFrame(columns=["ts_code", "name", "market", "list_date"])
+    return df
 
 
 def fetch_index_daily(
@@ -652,6 +713,7 @@ def fetch_index_daily(
     cached = None if refresh_cache or not cache_enabled else read_cached_dataset("index_daily", cache_key, DEFAULT_INDEX_FIELDS)
     fetch_ranges = missing_edge_ranges(cached, "trade_date", start_date, end_date) if cached is not None else [(start_date, end_date)]
 
+    fetched = []
     frames: List[pd.DataFrame] = []
     if cached is not None and not cached.empty:
         frames.append(cached)
@@ -668,22 +730,21 @@ def fetch_index_daily(
             print(f"[warn] index_daily failed for {index_code} {fetch_start}-{fetch_end}: {exc}", file=sys.stderr)
             continue
         if df is not None and not df.empty:
+            fetched.append(df)
             frames.append(df)
 
     if not frames:
         return pd.DataFrame()
 
-    merged = pd.concat(frames, ignore_index=True).drop_duplicates(subset=["ts_code", "trade_date"], keep="last")
-    merged["trade_date"] = merged["trade_date"].astype(str)
-    merged = merged.sort_values("trade_date")
-    if cache_enabled and not merged.empty:
-        write_cached_dataset("index_daily", cache_key, merged)
+    merged = _merge_cached_rows(frames, "trade_date", ["ts_code", "trade_date"])
+    if cache_enabled and fetched:
+        write_cached_dataset("index_daily", cache_key, _merge_cached_rows(fetched, "trade_date", ["ts_code", "trade_date"]))
     return date_range_filter(merged, "trade_date", start_date, end_date)
 
 
 INDEX_DAILYBASIC_FIELDS = "ts_code,trade_date,pe,pe_ttm,pb"
 # 创业板指 2010-06-01 发布，PE-TTM 历史分位以全历史为母体。
-CHINEXT_PE_HISTORY_START = "20100101"
+CHINEXT_PE_HISTORY_START = "20100601"
 
 
 def fetch_index_daily_basic(
@@ -703,10 +764,12 @@ def fetch_index_daily_basic(
     cache_key = index_code
     merged = None if refresh_cache or not cache_enabled else read_cached_dataset("index_dailybasic", cache_key, INDEX_DAILYBASIC_FIELDS)
 
-    for _ in range(4):
+    fetched = []
+    while True:
         fetch_ranges = missing_edge_ranges(merged, "trade_date", start_date, end_date) if merged is not None else [(start_date, end_date)]
         if not fetch_ranges:
             break
+        prev_len = len(merged) if merged is not None else 0
         progressed = False
         frames: List[pd.DataFrame] = []
         if merged is not None and not merged.empty:
@@ -723,19 +786,20 @@ def fetch_index_daily_basic(
                 print(f"[warn] index_dailybasic failed for {index_code} {fetch_start}-{fetch_end}: {exc}", file=sys.stderr)
                 continue
             if df is not None and not df.empty:
+                fetched.append(df)
                 frames.append(df)
                 progressed = True
         if not progressed:
             break
         if frames:
-            merged = pd.concat(frames, ignore_index=True).drop_duplicates(subset=["ts_code", "trade_date"], keep="last")
-            merged["trade_date"] = merged["trade_date"].astype(str)
-            merged = merged.sort_values("trade_date")
+            merged = _merge_cached_rows(frames, "trade_date", ["ts_code", "trade_date"])
+            if len(merged) <= prev_len:
+                break
 
     if merged is None or merged.empty:
         return pd.DataFrame()
-    if cache_enabled:
-        write_cached_dataset("index_dailybasic", cache_key, merged)
+    if cache_enabled and fetched:
+        write_cached_dataset("index_dailybasic", cache_key, _merge_cached_rows(fetched, "trade_date", ["ts_code", "trade_date"]))
     return date_range_filter(merged, "trade_date", start_date, end_date)
 
 
@@ -794,7 +858,15 @@ def fetch_limit_list(pro, trade_date: str) -> pd.DataFrame:
 
 
 def pct_return(series: pd.Series, periods: int) -> pd.Series:
-    return (series / series.shift(periods) - 1.0) * 100.0
+    return (series / series.shift(periods).replace(0, float("nan")) - 1.0) * 100.0
+
+
+def _group_rolling(df, column, window, minimum, operation, lag=False):
+    values = df[column]
+    if lag:
+        values = values.groupby(df["ts_code"]).shift()
+    rolling = values.groupby(df["ts_code"]).rolling(window, min_periods=minimum)
+    return getattr(rolling, operation)().droplevel(0)
 
 
 def add_numeric_features(daily: pd.DataFrame) -> pd.DataFrame:
@@ -804,43 +876,39 @@ def add_numeric_features(daily: pd.DataFrame) -> pd.DataFrame:
             df[column] = pd.to_numeric(df[column], errors="coerce")
 
     df["trade_date"] = df["trade_date"].astype(str)
-    df = df.sort_values(["ts_code", "trade_date"])
+    df = df.sort_values(["ts_code", "trade_date"]).reset_index(drop=True)
     grouped = df.groupby("ts_code", group_keys=False)
     df["history_days"] = grouped.cumcount() + 1
 
     for period in (1, 3, 5, 10, 20):
-        df[f"ret_{period}d"] = grouped["close"].pct_change(period) * 100.0
+        df[f"ret_{period}d"] = grouped["close"].pct_change(period, fill_method=None).replace([np.inf, -np.inf], np.nan) * 100.0
 
-    df["close_ma5"] = grouped["close"].transform(lambda s: s.rolling(5, min_periods=5).mean())
-    df["close_ma20"] = grouped["close"].transform(lambda s: s.rolling(20, min_periods=20).mean())
-    df["close_ma60"] = grouped["close"].transform(lambda s: s.rolling(60, min_periods=60).mean())
-    df["prev_high_10d"] = grouped["high"].transform(lambda s: s.shift(1).rolling(10, min_periods=5).max())
-    df["prev_high_120d"] = grouped["high"].transform(lambda s: s.shift(1).rolling(120, min_periods=60).max())
-    df["close_to_high"] = df["close"] / df["high"].replace(0, pd.NA)
-    df["amount_ma20_prev"] = grouped["amount"].transform(lambda s: s.shift(1).rolling(20, min_periods=5).mean())
-    df["amount_ratio_20d"] = df["amount"] / df["amount_ma20_prev"]
-    df["amount_ma15_prev"] = grouped["amount"].transform(lambda s: s.shift(1).rolling(15, min_periods=10).mean())
-    df["amount_ratio_15d"] = df["amount"] / df["amount_ma15_prev"]
-    df["high_60d"] = grouped["high"].transform(lambda s: s.rolling(60, min_periods=20).max())
-    df["high_120d"] = grouped["high"].transform(lambda s: s.rolling(120, min_periods=30).max())
-    df["low_120d"] = grouped["low"].transform(lambda s: s.rolling(120, min_periods=30).min())
-    df["drawdown_120_high"] = (df["close"] / df["high_120d"] - 1.0) * 100.0
+    df["close_ma5"] = _group_rolling(df, "close", 5, 5, "mean")
+    df["close_ma20"] = _group_rolling(df, "close", 20, 20, "mean")
+    df["close_ma60"] = _group_rolling(df, "close", 60, 60, "mean")
+    df["prev_high_10d"] = _group_rolling(df, "high", 10, 5, "max", lag=True)
+    df["prev_high_120d"] = _group_rolling(df, "high", 120, 60, "max", lag=True)
+    df["close_to_high"] = df["close"] / df["high"].replace(0, float("nan"))
+    df["amount_ma20_prev"] = _group_rolling(df, "amount", 20, 5, "mean", lag=True)
+    df["amount_ratio_20d"] = df["amount"] / df["amount_ma20_prev"].replace(0, np.nan)
+    df["amount_ma15_prev"] = _group_rolling(df, "amount", 15, 10, "mean", lag=True)
+    df["amount_ratio_15d"] = df["amount"] / df["amount_ma15_prev"].replace(0, np.nan)
+    df["high_60d"] = _group_rolling(df, "high", 60, 20, "max")
+    df["high_120d"] = _group_rolling(df, "high", 120, 30, "max")
+    df["low_120d"] = _group_rolling(df, "low", 120, 30, "min")
+    df["drawdown_120_high"] = (df["close"] / df["high_120d"].replace(0, np.nan) - 1.0) * 100.0
     range_120 = df["high_120d"] - df["low_120d"]
-    df["close_position_120d"] = (df["close"] - df["low_120d"]) / range_120.replace(0, pd.NA)
-    df["sustained_volume_days_5"] = grouped["amount_ratio_20d"].transform(
-        lambda s: s.gt(1.5).rolling(5, min_periods=1).sum()
-    )
-    df["close_cv_10d"] = grouped["close"].transform(
-        lambda s: s.rolling(10, min_periods=8).std() / s.rolling(10, min_periods=8).mean()
-    )
+    df["close_position_120d"] = (df["close"] - df["low_120d"]) / range_120.replace(0, float("nan"))
+    expanded = df["amount_ratio_20d"].gt(1.5)
+    df["sustained_volume_days_5"] = expanded.groupby(df["ts_code"]).rolling(5, min_periods=1).sum().droplevel(0)
+    df["close_cv_10d"] = (_group_rolling(df, "close", 10, 8, "std")
+                           / _group_rolling(df, "close", 10, 8, "mean").replace(0, np.nan))
     # 折扣启动（discount-relaunch）量能特征：调整期缩量 → 当日重新放量。
     # 前高折扣（前高之后最低价 / 前高收盘价）改由 attach_discount_after_high 按多日序列另算。
-    df["amount_ma5_prev"] = grouped["amount"].transform(
-        lambda s: s.shift(1).rolling(5, min_periods=3).mean()
-    )
-    df["pre_volume_contraction_ratio"] = df["amount_ma5_prev"] / df["amount_ma20_prev"]
-    df["amount_vs_prev5_ratio"] = df["amount"] / df["amount_ma5_prev"]
-    df["pre_ret_5d"] = (grouped["close"].transform(lambda s: s.shift(1) / s.shift(6)) - 1.0) * 100.0
+    df["amount_ma5_prev"] = _group_rolling(df, "amount", 5, 3, "mean", lag=True)
+    df["pre_volume_contraction_ratio"] = df["amount_ma5_prev"] / df["amount_ma20_prev"].replace(0, np.nan)
+    df["amount_vs_prev5_ratio"] = df["amount"] / df["amount_ma5_prev"].replace(0, np.nan)
+    df["pre_ret_5d"] = (grouped["close"].shift(1) / grouped["close"].shift(6).replace(0, np.nan) - 1.0) * 100.0
     return df
 
 
@@ -853,11 +921,12 @@ def add_screening_features(daily: pd.DataFrame) -> pd.DataFrame:
     if df.empty:
         return df
     df["trade_date"] = df["trade_date"].astype(str)
-    df = df.sort_values(["ts_code", "trade_date"])
+    df = df.sort_values(["ts_code", "trade_date"]).reset_index(drop=True)
     grouped = df.groupby("ts_code", group_keys=False)
-    df["ret_5d"] = grouped["close"].pct_change(5) * 100.0
-    df["amount_ma20_prev"] = grouped["amount"].transform(lambda s: s.shift(1).rolling(20, min_periods=5).mean())
-    df["amount_ratio_20d"] = df["amount"] / df["amount_ma20_prev"]
+    df["history_days"] = grouped.cumcount() + 1
+    df["ret_5d"] = grouped["close"].pct_change(5, fill_method=None).replace([np.inf, -np.inf], np.nan) * 100.0
+    df["amount_ma20_prev"] = _group_rolling(df, "amount", 20, 5, "mean", lag=True)
+    df["amount_ratio_20d"] = df["amount"] / df["amount_ma20_prev"].replace(0, np.nan)
     return df
 
 
@@ -951,7 +1020,7 @@ def build_market_temperature(panel: pd.DataFrame, index_summary: Dict[str, Optio
         "unknown_pct_chg_count": unknown,
         "graded_count": graded,
         "up_ratio": round(up / graded, 4) if graded else None,
-        "median_pct_chg": round(float(panel["pct_chg"].median(skipna=True)), 2) if total else None,
+        "median_pct_chg": round_optional(panel["pct_chg"].median(skipna=True), 2) if total else None,
         "up_gt_3_count": int((panel["pct_chg"] >= 3).sum()),
         "up_gt_5_count": int((panel["pct_chg"] >= 5).sum()),
         "down_lt_minus_3_count": int((panel["pct_chg"] <= -3).sum()),
@@ -1029,25 +1098,28 @@ def fetch_margin_summary(
 ) -> Tuple[Optional[float], Optional[float], Optional[str]]:
     """Return market-wide margin totals: (net buy rzmre-rzche, balance rzye), in yuan."""
     fields = "trade_date,exchange_id,rzye,rzmre,rzche"
-    if cache_enabled and not refresh_cache:
-        cached = read_cached_frame("margin", target_date, fields)
-        if cached is not None:
-            margin = cached
-        else:
-            margin = None
-    else:
-        margin = None
+    required = 3 if target_date >= "20230213" else 2
 
-    try:
-        if margin is None:
+    def complete(frame):
+        return (frame is not None and "exchange_id" in frame
+                and frame["exchange_id"].nunique() >= required)
+
+    margin = read_cached_frame("margin", target_date, fields) if cache_enabled and not refresh_cache else None
+    if not complete(margin):
+        try:
             margin = pro.margin(trade_date=target_date, fields=fields)
-            if margin is not None and not margin.empty and cache_enabled:
+        except Exception as exc:
+            return None, None, f"tushare margin failed for {target_date}: {exc}"
+        if margin is None or margin.empty:
+            return None, None, f"tushare margin returned no data for {target_date}"
+        if not complete(margin):
+            return None, None, f"incomplete exchange coverage for {target_date}"
+        if cache_enabled:
+            try:
                 write_cached_frame("margin", target_date, margin)
-    except Exception as exc:
-        return None, None, f"tushare margin failed for {target_date}: {exc}"
-
-    if margin is None or margin.empty:
-        return None, None, f"tushare margin returned no data for {target_date}"
+            except Exception as exc:
+                print(f"[warn] margin cache write failed: {exc}", file=sys.stderr)
+    margin = margin.drop_duplicates("exchange_id", keep="last")
     if "rzmre" not in margin.columns or "rzche" not in margin.columns:
         return None, None, "tushare margin missing rzmre/rzche columns"
 
@@ -1076,10 +1148,25 @@ def format_history_date(trade_date: str) -> str:
 
 
 def history_date_to_trade_date(value: Any) -> Optional[str]:
+    if isinstance(value, (int, float, np.number)):
+        if not np.isfinite(value) or value != int(value):
+            return None
+        value = str(int(value))
+    if isinstance(value, str) and len(value) == 8 and value.isdigit():
+        try:
+            datetime.strptime(value, "%Y%m%d")
+        except ValueError:
+            return None
+        return value
     parsed = pd.to_datetime(value, errors="coerce")
     if pd.isna(parsed):
         return None
     return parsed.strftime("%Y%m%d")
+
+
+def _history_dates(series, fmt="%Y%m%d"):
+    text = series.astype("string").str.strip().str.replace(r"^([0-9]{8})\.0$", r"\1", regex=True)
+    return pd.to_datetime(text, format="mixed", errors="coerce").dt.strftime(fmt)
 
 
 def is_blank_value(value: object) -> bool:
@@ -1157,17 +1244,18 @@ def compute_limit_flags(daily: pd.DataFrame, stock_basic: pd.DataFrame) -> pd.Da
         if "market" in basics.columns:
             market_map = dict(zip(basics["ts_code"], basics["market"].fillna("")))
 
-    codes = df["ts_code"]
+    codes = df["ts_code"].drop_duplicates()
     names = codes.map(name_map).fillna("").astype(str)
     markets = codes.map(market_map).fillna("").astype(str)
 
     # 向量化限幅映射，覆写顺序与 classify_limit_pct 的判定优先级一致：
     # 默认主板 10% → ST 5% → 创业/科创 20%（含 ST）→ 北交所 30%。
-    limit_pct = pd.Series(LIMIT_PCT_MAIN, index=df.index)
+    limit_pct = pd.Series(LIMIT_PCT_MAIN, index=codes.index)
     limit_pct[names.str.upper().str.contains("ST", na=False)] = LIMIT_PCT_MAIN_ST
     growth = markets.isin(["创业板", "科创板"]) | codes.str.startswith(("300", "301", "302", "688", "689"))
     limit_pct[growth] = LIMIT_PCT_GROWTH
     limit_pct[codes.str.endswith(".BJ") | markets.eq("北交所")] = LIMIT_PCT_BSE
+    limit_pct = df["ts_code"].map(dict(zip(codes, limit_pct)))
     df["limit_pct"] = limit_pct
 
     up_price = exchange_round_to_fen(df["pre_close"] * (1 + limit_pct))
@@ -1221,6 +1309,8 @@ def calc_market_sentiment(
     Returns:
         Sentiment value in range 0~100.
     """
+    limit_up = min(limit_up, up)
+    limit_down = min(limit_down, down)
     normal_up = up - limit_up
     normal_down = down - limit_down
 
@@ -1228,7 +1318,7 @@ def calc_market_sentiment(
     weighted_down = normal_down + limit_down * dt_weight
 
     denom = weighted_up + weighted_down + flat
-    if denom == 0:
+    if denom <= 0:
         return 50.0
 
     sentiment = weighted_up / denom * 100
@@ -1381,7 +1471,7 @@ def sort_market_history_df(df: pd.DataFrame) -> pd.DataFrame:
     if df is None or df.empty or "日期" not in df.columns:
         return df
     out = df.copy()
-    out["_sort_date"] = out["日期"].apply(history_date_to_trade_date)
+    out["_sort_date"] = _history_dates(out["日期"])
     out = out.sort_values("_sort_date", ascending=False, na_position="last").drop(columns=["_sort_date"])
     return out.reset_index(drop=True)
 
@@ -1410,7 +1500,8 @@ def write_market_history_json(
     json_path: Optional[Path] = None,
     end_date: Optional[str] = None,
     window_days: int = MARKET_HISTORY_JSON_WINDOW_DAYS,
-) -> Path:
+    return_metadata: bool = False,
+):
     """Write a clean JSON derivative of the market history for HTML charts.
 
     只截最近 `window_days` 个交易日。`end_date` 是窗口右端（YYYYMMDD）——回溯
@@ -1466,10 +1557,10 @@ def write_market_history_json(
         }
         json_path.parent.mkdir(parents=True, exist_ok=True)
         json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        return json_path
+        return (json_path, payload["metadata"], []) if return_metadata else json_path
 
     df = raw.copy()
-    df["_trade_date"] = df["日期"].apply(history_date_to_trade_date)
+    df["_trade_date"] = _history_dates(df["日期"])
     df = df.sort_values("_trade_date", ascending=True, na_position="last").reset_index(drop=True)
     if end_date:
         normalized_end = history_date_to_trade_date(end_date) or str(end_date)
@@ -1531,11 +1622,15 @@ def write_market_history_json(
     }
     json_path.parent.mkdir(parents=True, exist_ok=True)
     json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    return json_path
+    return (json_path, payload["metadata"], valid_trade_dates) if return_metadata else json_path
 
 
 def read_market_history_trade_dates(csv_path: Path = DEFAULT_MARKET_HISTORY_CSV) -> Set[str]:
     """Return normalized trade dates already present in market history."""
+    if BACKEND == Backend.POSTGRESQL:
+        with get_connection() as conn, conn.cursor() as cur:
+            cur.execute("SELECT date FROM market_history")
+            return {key for (value,) in cur if (key := history_date_to_trade_date(value))}
     raw = load_market_history_df(csv_path)
     if raw is None or raw.empty or "日期" not in raw.columns:
         return set()
@@ -1563,11 +1658,7 @@ def load_market_history_df(csv_path: Path = DEFAULT_MARKET_HISTORY_CSV) -> pd.Da
         return pd.DataFrame()
 
     if "日期" in raw.columns:
-        raw["日期"] = raw["日期"].apply(
-            lambda value: format_history_date(history_date_to_trade_date(value))
-            if history_date_to_trade_date(value)
-            else value
-        )
+        raw["日期"] = _history_dates(raw["日期"], "%Y/%m/%d").fillna(raw["日期"])
     return raw
 
 
@@ -1588,42 +1679,39 @@ def should_update_market_history_field(column: str, current_value: object, new_v
 
 def merge_market_history_row(df: pd.DataFrame, row: Dict[str, Any], columns: List[str]) -> pd.DataFrame:
     """Merge one market-history row into an already-loaded history frame."""
-    ordered_columns = order_market_history_columns(list(dict.fromkeys(columns + list(row.keys()))))
-    if df is None or df.empty:
-        return sort_market_history_df(pd.DataFrame([row], columns=ordered_columns))
+    return merge_market_history_rows(df, [(row, columns)])
 
-    current_columns = order_market_history_columns(
-        list(df.columns) + [col for col in ordered_columns if col in MARKET_HISTORY_COLUMNS]
-    )
-    row = {key: value for key, value in row.items() if key in current_columns}
 
-    for col in current_columns:
-        if col not in df.columns:
-            df[col] = ""
-    df = df.reindex(columns=current_columns).copy()
-
-    target_date = row.get("日期")
-    existing_dates = df["日期"].apply(history_date_to_trade_date)
-    target_key = history_date_to_trade_date(target_date)
-    matches = df.index[existing_dates == target_key] if target_key else df.index[df["日期"] == target_date]
-    if len(matches) > 0:
-        idx = matches[0]
-        for col, new_value in row.items():
-            if col == "日期":
-                continue
-            if should_update_market_history_field(col, df.at[idx, col], new_value):
-                df.at[idx, col] = new_value
-        return sort_market_history_df(df)
-
-    final_columns = order_market_history_columns(list(df.columns) + [col for col in ordered_columns if col not in df.columns])
-    new_row = pd.DataFrame([row], columns=final_columns)
-    return sort_market_history_df(pd.concat([new_row, df.reindex(columns=final_columns)], ignore_index=True))
+def merge_market_history_rows(df, rows):
+    """Index existing rows by date once and apply updates in input order."""
+    rows = list(rows)
+    if df is None:
+        df = pd.DataFrame()
+    if not rows:
+        return df.copy()
+    columns = order_market_history_columns(list(df.columns) + [
+        col for row, fields in rows for col in [*fields, *row] if col in MARKET_HISTORY_COLUMNS
+    ])
+    records = df.to_dict("records")
+    existing_dates = _history_dates(df["日期"]) if records else []
+    positions = {key: i for i, key in enumerate(existing_dates)}
+    incoming_dates = _history_dates(pd.Series([row["日期"] for row, _ in rows]))
+    for key, (row, _) in zip(incoming_dates, rows):
+        if key not in positions:
+            positions[key] = len(records)
+            records.append(dict(row))
+        else:
+            current = records[positions[key]]
+            for col, value in row.items():
+                if col != "日期" and should_update_market_history_field(col, current.get(col), value):
+                    current[col] = value
+    return sort_market_history_df(pd.DataFrame(records, columns=columns))
 
 
 def verify_market_history_dates_in_frame(df: pd.DataFrame, target_dates: Iterable[Any]) -> None:
     if df is None or df.empty or "日期" not in df.columns:
         raise RuntimeError("market history write verification failed: 日期 column missing")
-    existing_dates = set(df["日期"].apply(history_date_to_trade_date).dropna().tolist())
+    existing_dates = set(_history_dates(df["日期"]).dropna().tolist())
     missing = [
         str(target_date)
         for target_date in target_dates
@@ -1633,7 +1721,7 @@ def verify_market_history_dates_in_frame(df: pd.DataFrame, target_dates: Iterabl
         raise RuntimeError(f"market history write verification failed: missing dates {','.join(missing)}")
 
 
-def write_market_history_df(df: pd.DataFrame, csv_path: Path = DEFAULT_MARKET_HISTORY_CSV) -> None:
+def write_market_history_df(df: pd.DataFrame, csv_path: Path = DEFAULT_MARKET_HISTORY_CSV, end_date=None, refresh_chart=True) -> None:
     """Persist a full market-history frame once, then refresh derived JSON once."""
     final_df = sort_market_history_df(df)
     if BACKEND == Backend.POSTGRESQL:
@@ -1642,40 +1730,38 @@ def write_market_history_df(df: pd.DataFrame, csv_path: Path = DEFAULT_MARKET_HI
             if source_column not in final_df.columns:
                 continue
             if source_column in MARKET_HISTORY_DATE_COLUMNS:
-                db_df[db_column] = final_df[source_column].apply(
-                    lambda value: (
-                        datetime.strptime(history_date_to_trade_date(value), "%Y%m%d").strftime("%Y-%m-%d")
-                        if history_date_to_trade_date(value)
-                        else None
-                    )
-                )
+                db_df[db_column] = _history_dates(final_df[source_column], "%Y-%m-%d")
             else:
                 db_df[db_column] = final_df[source_column].apply(lambda value: clean_market_history_value(source_column, value))
         if not db_df.empty and "date" in db_df.columns:
             db_df = db_df.dropna(subset=["date"])
             write_market_history(db_df)
-            write_market_history_json(csv_path)
+            if refresh_chart:
+                write_market_history_json(csv_path, end_date=end_date)
         return
 
     csv_path.parent.mkdir(parents=True, exist_ok=True)
     final_df.to_csv(csv_path, index=False, encoding="utf-8-sig")
-    write_market_history_json(csv_path)
+    if refresh_chart:
+        write_market_history_json(csv_path, end_date=end_date)
 
 
 def upsert_market_history_rows(
     rows: List[Tuple[Dict[str, Any], List[str]]],
     csv_path: Path = DEFAULT_MARKET_HISTORY_CSV,
+    refresh_chart=True,
 ) -> None:
     """Write multiple market-history rows with one load/save/JSON refresh."""
     if not rows:
         return
     df = load_market_history_df(csv_path)
-    target_dates: List[Any] = []
-    for row, columns in rows:
-        target_dates.append(row.get("日期"))
-        df = merge_market_history_row(df, row, columns)
+    target_dates = [row["日期"] for row, _ in rows]
+    df = merge_market_history_rows(df, rows)
     verify_market_history_dates_in_frame(df, target_dates)
-    write_market_history_df(df, csv_path)
+    if BACKEND == Backend.POSTGRESQL:
+        keys = {history_date_to_trade_date(d) for d in target_dates}
+        df = df.loc[_history_dates(df["日期"]).isin(keys)]
+    write_market_history_df(df, csv_path, end_date=max(target_dates), refresh_chart=refresh_chart)
 
 
 def upsert_market_history_row(
@@ -1771,7 +1857,7 @@ def parse_market_history_number(value: Any) -> Optional[float]:
     if text in {"--", "-", "—"}:
         return None
     try:
-        return float(text)
+        return safe_float(text)
     except ValueError:
         return None
 
@@ -1808,6 +1894,14 @@ def fetch_sohu_market_history_rows(year: str) -> Tuple[Dict[str, Dict[str, Any]]
             continue
 
         values = [parse_market_history_number(cell) for cell in cells]
+        if any(v is None for v in values[5:14]):
+            continue
+        today = datetime.now()
+        try:
+            month, day = map(int, cells[0].split("/"))
+            year = str(today.year - ((month, day) > (today.month, today.day)))
+        except ValueError:
+            continue
         amount_100m_yuan = values[4]
         up_count = sum(v for v in [values[5], values[8], values[11]] if v is not None)
         flat_count = sum(v for v in [values[6], values[9], values[12]] if v is not None)
@@ -1840,6 +1934,9 @@ def fetch_sohu_market_history_row(target_date: str) -> Tuple[Dict[str, Any], Lis
         "available": False,
         "fallback_reason": None,
     }
+    if (datetime.now() - ymd_to_dt(target_date)).days > 60:
+        detail["fallback_reason"] = "target outside the 60-day Sohu history window"
+        return {}, [], detail
     year = str(target_date)[:4]
     if year not in SOHU_LIMIT_HISTORY_CACHE:
         rows, detail = fetch_sohu_market_history_rows(year)
@@ -1961,7 +2058,7 @@ def update_market_history(
     # 于是第 d 行的融资描述的是 d-1 的杠杆行为。以前这条只写在注释里靠下游推断，
     # 实测线上 174 天里有 80 天存的其实是当日读数——口径不一致会让趋势卡的相位
     # 配平（"滞后腿不能单独定向"）失去对称性。现在写死一列，消费方一律读它。
-    if margin_net_buy_trade_date:
+    if margin_net_buy_trade_date and (margin_net_buy is not None or margin_balance is not None):
         row["融资数据日"] = format_history_date(margin_net_buy_trade_date)
     if "融资数据日" not in columns:
         columns.append("融资数据日")
@@ -2053,6 +2150,8 @@ def update_market_history_window(
     margin_balance: Optional[float] = None,
     csv_path: Path = DEFAULT_MARKET_HISTORY_CSV,
     limit_flags: Optional[pd.DataFrame] = None,
+    existing_dates=None,
+    refresh_chart=True,
 ) -> Dict[str, Any]:
     """Update target day and fill recent market-history gaps visible in charts."""
     ordered_trade_dates = sorted({str(date) for date in trade_dates if str(date) <= target_date})
@@ -2062,7 +2161,8 @@ def update_market_history_window(
     }
 
     try:
-        existing_dates = read_market_history_trade_dates(csv_path)
+        if existing_dates is None:
+            existing_dates = read_market_history_trade_dates(csv_path)
         dates_to_update = market_history_backfill_dates(target_date, ordered_trade_dates, existing_dates)
     except Exception as exc:
         dates_to_update = [target_date]
@@ -2073,6 +2173,19 @@ def update_market_history_window(
     target_result: Optional[Dict[str, Any]] = None
     backfill_updates: List[Dict[str, Any]] = []
     pending_rows: List[Tuple[Dict[str, Any], List[str]]] = []
+    def by_day(frame):
+        if frame is None or frame.empty or "trade_date" not in frame:
+            return {}
+        dates = frame["trade_date"].astype(str)
+        return dict(tuple(frame.loc[dates.isin(dates_to_update)].groupby(dates)))
+
+    bars = by_day(daily)
+    basics = by_day(daily_basic)
+    flags = by_day(limit_flags)
+    gaps = [d for d in dates_to_update if d not in basics]
+    if gaps and pro is not None:
+        basics.update(by_day(fetch_by_trade_dates(pro, "daily_basic", gaps, DEFAULT_BASIC_FIELDS,
+                                                 0, cache_enabled, refresh_cache)))
     for trade_date in dates_to_update:
         if trade_date == target_date:
             row_margin = margin_net_buy
@@ -2094,15 +2207,15 @@ def update_market_history_window(
 
         result = update_market_history(
             trade_date,
-            daily,
-            daily_basic,
+            bars.get(trade_date, pd.DataFrame()),
+            basics.get(trade_date),
             margin_net_buy=row_margin,
             margin_net_buy_reason=row_margin_reason,
             margin_net_buy_trade_date=row_margin_trade_date,
             margin_balance=row_margin_balance,
             csv_path=csv_path,
             defer_write=True,
-            limit_flags=limit_flags,
+            limit_flags=flags.get(trade_date),
         )
         pending_row = result.pop("_market_history_row", None)
         pending_columns = result.pop("_market_history_columns", None)
@@ -2114,7 +2227,7 @@ def update_market_history_window(
             backfill_updates.append(result)
 
     try:
-        upsert_market_history_rows(pending_rows, csv_path=csv_path)
+        upsert_market_history_rows(pending_rows, csv_path=csv_path, refresh_chart=refresh_chart)
     except Exception as exc:
         message = f"failed to update market history csv: {exc}"
         if target_result is not None:
@@ -2209,7 +2322,9 @@ def build_amount_concentration(
     if features is None or features.empty:
         return {}
 
-    df = features.copy()
+    dates = features["trade_date"].astype(str)
+    window = sorted(d for d in dates.unique() if d <= str(target_date))[-10:]
+    df = features.loc[dates.isin(window + [previous_trade_date]) & dates.le(str(target_date))].copy()
     df["trade_date"] = df["trade_date"].astype(str)
     df["amount"] = pd.to_numeric(df["amount"], errors="coerce")
 
@@ -2226,17 +2341,16 @@ def build_amount_concentration(
             "trade_date": trade_date,
             "total_amount_100m_yuan": round(total / 100000, 2) if total else None,
         }
+        ranked = day["amount"].nlargest(100)
         for n in (10, 20, 50, 100):
-            top_amount = float(day.nlargest(min(n, len(day)), "amount")["amount"].sum(skipna=True)) if total else 0.0
+            top_amount = float(ranked.head(n).sum()) if total else 0.0
             result[f"top{n}_amount_ratio"] = round(top_amount / total, 4) if total else None
         return result
 
-    current = ratios_for_date(target_date)
-    previous = ratios_for_date(previous_trade_date) if previous_trade_date else {}
-
-    series: List[Dict[str, Any]] = []
-    for trade_date in sorted(frames_by_date.keys())[-10:]:
-        series.append(ratios_for_date(trade_date))
+    summaries = {date: ratios_for_date(date) for date in frames_by_date}
+    current = summaries.get(target_date) or ratios_for_date(target_date)
+    previous = summaries.get(previous_trade_date, {})
+    series = [summaries[date] for date in window]
 
     top50_values = [item.get("top50_amount_ratio") for item in series if item.get("top50_amount_ratio") is not None]
     top50_change_10d = None
@@ -2429,18 +2543,18 @@ def _prepare_index_summary_frames(
     windows = [safe_trend_days, 60]
     if kline_days is not None:
         windows.append(max(20, int(kline_days)))
-    df = df.tail(max(windows)).copy()
+    df = df.tail(max(windows) + 60).copy()
 
     for period in (1, 5, 20, 60):
         df[f"ret_{period}d"] = pct_return(df["close"], period)
     for period in (5, 20, 60):
         df[f"ma{period}"] = df["close"].rolling(period, min_periods=max(3, period // 2)).mean()
 
-    liquidity_col = "amount" if "amount" in df.columns and df["amount"].notna().any() else "vol"
+    liquidity_col = "amount" if "amount" in df.columns and (df["amount"] > 0).any() else "vol"
     df.attrs["liquidity_col"] = liquidity_col
     if liquidity_col in df.columns:
-        df["liquidity_ma5_prev"] = df[liquidity_col].shift(1).rolling(5, min_periods=3).mean().replace(0, pd.NA)
-        df["liquidity_ma20_prev"] = df[liquidity_col].shift(1).rolling(20, min_periods=5).mean().replace(0, pd.NA)
+        df["liquidity_ma5_prev"] = df[liquidity_col].shift(1).rolling(5, min_periods=3).mean().replace(0, float("nan"))
+        df["liquidity_ma20_prev"] = df[liquidity_col].shift(1).rolling(20, min_periods=5).mean().replace(0, float("nan"))
         df["liquidity_ratio_5d"] = df[liquidity_col] / df["liquidity_ma5_prev"]
         df["liquidity_ratio_20d"] = df[liquidity_col] / df["liquidity_ma20_prev"]
     else:
@@ -2452,7 +2566,7 @@ def _prepare_index_summary_frames(
     df["low_20d"] = df["low"].rolling(20, min_periods=5).min() if "low" in df.columns else None
     df["high_60d"] = df["high"].rolling(60, min_periods=20).max() if "high" in df.columns else None
     df["low_60d"] = df["low"].rolling(60, min_periods=20).min() if "low" in df.columns else None
-    return df, series_df, ""
+    return df.tail(max(windows)), series_df, ""
 
 
 def _build_close_series(df: pd.DataFrame, days: int = 90) -> Dict[str, Any]:
@@ -2816,7 +2930,7 @@ def fetch_market_style_from_baostock(
             login_error = "missing optional dependency: baostock"
         else:
             try:
-                with contextlib.redirect_stdout(io.StringIO()):
+                with _bs_stdout_lock, contextlib.redirect_stdout(io.StringIO()):
                     login = bs.login()
                 if getattr(login, "error_code", "0") != "0":
                     login_error = getattr(login, "error_msg", "") or getattr(login, "error_code", "unknown")
@@ -2843,6 +2957,7 @@ def fetch_market_style_from_baostock(
                     if not fetched:
                         continue
                     addition = pd.concat(fetched, ignore_index=True)
+                    addition["trade_date"] = _date_keys(addition["trade_date"])
                     addition["ts_code"] = config["bs_code"]
                     keep = [column for column in cache_fields if column in addition.columns]
                     addition = addition[keep]
@@ -2855,12 +2970,12 @@ def fetch_market_style_from_baostock(
                     frames[key] = merged
                     if cache_enabled:
                         try:
-                            write_cached_dataset("index_daily", config["bs_code"], merged)
+                            write_cached_dataset("index_daily", config["bs_code"], addition)
                         except Exception as exc:
                             print(f"[warn] style index cache write failed for {config['bs_code']}: {exc}", file=sys.stderr)
             finally:
                 try:
-                    with contextlib.redirect_stdout(io.StringIO()):
+                    with _bs_stdout_lock, contextlib.redirect_stdout(io.StringIO()):
                         bs.logout()
                 except Exception:
                     pass
@@ -2901,6 +3016,7 @@ def fetch_baostock_index_close(
 ) -> pd.DataFrame:
     """Baostock 整序列兜底：按 bs_code 读写 stock_index_daily 缓存，只补缺失边界。"""
     cached = None if refresh_cache or not cache_enabled else read_cached_style_index(bs_code)
+    fetched = []
     frames: List[pd.DataFrame] = []
     if cached is not None and not cached.empty:
         cached = cached.copy()
@@ -2912,7 +3028,7 @@ def fetch_baostock_index_close(
     if ranges:
         if bs is None:
             raise RuntimeError("missing optional dependency: baostock")
-        with contextlib.redirect_stdout(io.StringIO()):
+        with _bs_stdout_lock, contextlib.redirect_stdout(io.StringIO()):
             login = bs.login()
         if getattr(login, "error_code", "0") != "0":
             raise RuntimeError(f"baostock login failed: {getattr(login, 'error_msg', '')}")
@@ -2922,17 +3038,17 @@ def fetch_baostock_index_close(
                 frame = query_baostock_style_range(config, fetch_start, fetch_end)
                 if not frame.empty:
                     frame["ts_code"] = bs_code
+                    fetched.append(frame)
                     frames.append(frame)
         finally:
-            with contextlib.redirect_stdout(io.StringIO()):
+            with contextlib.suppress(Exception), _bs_stdout_lock, contextlib.redirect_stdout(io.StringIO()):
                 bs.logout()
     if not frames:
         return pd.DataFrame()
     keep = split_fields(STYLE_INDEX_CACHE_FIELDS)
-    merged = pd.concat([f[[c for c in keep if c in f.columns]] for f in frames], ignore_index=True)
-    merged = merged.drop_duplicates(subset=["trade_date"], keep="last").sort_values("trade_date").reset_index(drop=True)
-    if cache_enabled and ranges and not merged.empty:
-        write_cached_dataset("index_daily", bs_code, merged)
+    merged = _merge_cached_rows([f.filter(items=keep) for f in frames], "trade_date", ["trade_date"])
+    if cache_enabled and fetched:
+        write_cached_dataset("index_daily", bs_code, pd.concat(fetched, ignore_index=True).filter(items=keep))
     return date_range_filter(merged, "trade_date", start_date, end_date)
 
 
@@ -3070,9 +3186,8 @@ def build_stock_kline_records(
     if not selected_codes:
         return empty_payload
 
-    df = daily.copy()
+    df = daily.loc[daily["ts_code"].astype(str).isin(selected_codes)].copy()
     df["ts_code"] = df["ts_code"].astype(str)
-    df = df.loc[df["ts_code"].isin(selected_codes)]
     if df.empty:
         return empty_payload
 
@@ -3117,11 +3232,13 @@ def build_stock_kline_records(
             "price_adjustment": "qfq",
         },
         "by_ts_code": by_ts_code,
-        "name_to_ts_code": name_to_ts_code,
+        "name_to_ts_code": {name: code for name, code in name_to_ts_code.items() if code in by_ts_code},
     }
 
 
 def count_consecutive_moves(series: pd.Series, direction: str) -> int:
+    if series.empty or safe_float(series.iloc[-1]) is None:
+        return 0
     values = [safe_float(value) for value in series.dropna().tolist()]
     values = [value for value in values if value is not None]
     count = 0
@@ -3153,7 +3270,7 @@ def classify_volume_temperature(amount_ratio_20d: Any) -> Optional[str]:
 def classify_turnover_acceleration(turnover_series: pd.Series) -> Dict[str, Any]:
     values = [safe_float(value) for value in turnover_series.dropna().tail(5).tolist()]
     values = [value for value in values if value is not None]
-    if len(values) < 3:
+    if len(values) < 3 or safe_float(turnover_series.iloc[-1]) is None:
         return {
             "status": "insufficient_data",
             "window_days": len(values),
@@ -3302,10 +3419,10 @@ def build_sentiment_trend(target_date: str, trend_days: int) -> Dict[str, Any]:
         }
 
     df = raw.copy()
-    df["date"] = pd.to_datetime(df["日期"], errors="coerce")
+    df["date"] = pd.to_datetime(df["日期"].astype(str), errors="coerce")
     df = df.dropna(subset=["date"])
     df["trade_date"] = df["date"].dt.strftime("%Y%m%d")
-    df = df.loc[df["trade_date"] <= target_date].sort_values("trade_date")
+    df = df.loc[df["trade_date"] <= target_date].sort_values("trade_date", kind="stable")
     if df.empty:
         return {
             "available": False,
@@ -3313,31 +3430,32 @@ def build_sentiment_trend(target_date: str, trend_days: int) -> Dict[str, Any]:
             "reason": "no sentiment rows on or before target date",
         }
 
+    df = df.drop_duplicates("trade_date", keep="last").tail(int(trend_days) + 20).copy()
     expected_columns = ["上涨", "下跌", "平盘", "涨停", "跌停", "活跃度", "情绪值", "成交额", "全市场换手率"]
     for column in expected_columns:
         if column in df.columns:
             df[column] = parse_numeric_text_series(df[column])
 
-    df = df.tail(int(trend_days)).copy()
     flat = df["平盘"].fillna(0) if "平盘" in df.columns else 0
     breadth_total = df["上涨"] + df["下跌"] + flat
-    df["up_ratio"] = df["上涨"] / breadth_total.replace(0, pd.NA)
+    df["up_ratio"] = df["上涨"] / breadth_total.replace(0, float("nan"))
     # 跌停为 0 时 replace(0, pd.NA) 会把 int 列变成 object，rolling 均值随之报
     # "No numeric types to aggregate"；强制回数值 dtype，0 跌停日记 NaN
-    df["limit_up_down_ratio"] = pd.to_numeric(df["涨停"] / df["跌停"].replace(0, pd.NA), errors="coerce")
+    df["limit_up_down_ratio"] = pd.to_numeric(df["涨停"] / df["跌停"].replace(0, float("nan")), errors="coerce")
     if "成交额" in df.columns:
         df["amount_trillion_yuan"] = df["成交额"] / 1e9
-        df["amount_ma5"] = df["成交额"].rolling(5, min_periods=3).mean()
-        df["amount_ma20"] = df["成交额"].rolling(20, min_periods=5).mean()
-        df["amount_ratio_5d"] = df["成交额"] / df["amount_ma5"].replace(0, pd.NA)
-        df["amount_ratio_20d"] = df["成交额"] / df["amount_ma20"].replace(0, pd.NA)
+        df["amount_ma5"] = df["成交额"].shift(1).rolling(5, min_periods=3).mean()
+        df["amount_ma20"] = df["成交额"].shift(1).rolling(20, min_periods=5).mean()
+        df["amount_ratio_5d"] = df["成交额"] / df["amount_ma5"].replace(0, float("nan"))
+        df["amount_ratio_20d"] = df["成交额"] / df["amount_ma20"].replace(0, float("nan"))
     if "全市场换手率" in df.columns:
         df["market_turnover_rate"] = df["全市场换手率"]
-        df["market_turnover_rate_ma5"] = df["market_turnover_rate"].rolling(5, min_periods=3).mean()
-        df["market_turnover_rate_ma20"] = df["market_turnover_rate"].rolling(20, min_periods=5).mean()
-        df["market_turnover_rate_ratio_5d"] = df["market_turnover_rate"] / df["market_turnover_rate_ma5"].replace(0, pd.NA)
-        df["market_turnover_rate_ratio_20d"] = df["market_turnover_rate"] / df["market_turnover_rate_ma20"].replace(0, pd.NA)
+        df["market_turnover_rate_ma5"] = df["market_turnover_rate"].shift(1).rolling(5, min_periods=3).mean()
+        df["market_turnover_rate_ma20"] = df["market_turnover_rate"].shift(1).rolling(20, min_periods=5).mean()
+        df["market_turnover_rate_ratio_5d"] = df["market_turnover_rate"] / df["market_turnover_rate_ma5"].replace(0, float("nan"))
+        df["market_turnover_rate_ratio_20d"] = df["market_turnover_rate"] / df["market_turnover_rate_ma20"].replace(0, float("nan"))
 
+    df = df.tail(int(trend_days))
     latest = df.iloc[-1]
     previous = df.iloc[-2] if len(df) >= 2 else None
     amount_ma5 = latest.get("amount_ma5") if "amount_ma5" in df.columns else None
@@ -3949,7 +4067,7 @@ def build_capacity_up_samples(
             "close": round_optional(row.get("close"), 2),
             "turnover_rate": round_optional(row.get("turnover_rate"), 2),
             "volume_ratio": round_optional(row.get("volume_ratio"), 2),
-            "trigger_reason": "当天总市值 > 70 亿、成交额 > 5 亿、涨幅 > 8%，且排除北交所与 ST",
+            "trigger_reason": f"当天总市值 > {market_cap_threshold_100m_yuan:g} 亿、成交额 > {amount_threshold_100m_yuan:g} 亿、涨幅 > {pct_chg_threshold:g}%，且排除北交所与 ST",
         })
 
     return {
@@ -4026,12 +4144,12 @@ def attach_discount_after_high(
         ph_close = safe_float(recent.loc[ph_pos, "close"])
         if ph_close is None or ph_close <= 0 or ph_date >= str(target_date):
             continue  # 前高即今日（窗口内收盘新高）→ 无回撤可言，跳过
-        post = recent.loc[recent["trade_date"] > ph_date].copy()
+        post = recent.loc[(recent["trade_date"] > ph_date) & (recent["trade_date"] < target_date)].copy()
         post["low"] = pd.to_numeric(post["low"], errors="coerce")
         post = post.dropna(subset=["low"])
         if post.empty:
             continue
-        pl_idx = post["low"].idxmin()
+        pl_idx = post["low"].iloc[::-1].idxmin()
         pl_date = str(post.loc[pl_idx, "trade_date"])
         post_low = safe_float(post.loc[pl_idx, "low"])
         if post_low is None or post_low <= 0:
@@ -4048,7 +4166,7 @@ def attach_discount_after_high(
         monthly_ma10 = None
         monthly_above_ma10 = None
         mser = sub.dropna(subset=["close"]).copy()
-        mser["_period"] = pd.to_datetime(mser["trade_date"], format="%Y%m%d", errors="coerce").dt.to_period("M")
+        mser["_period"] = mser["trade_date"].str[:6]
         mser = mser.dropna(subset=["_period"])
         if not mser.empty:
             month_close = mser.groupby("_period")["close"].last()
@@ -4317,16 +4435,15 @@ def fetch_jrj_limit_up_records(trade_date: str) -> Tuple[List[Dict[str, Any]], O
             if not isinstance(data, dict) or data.get("code") != 20000:
                 response_code = data.get("code") if isinstance(data, dict) else type(data).__name__
                 return records, f"unexpected JRJ response code: {response_code}"
-            page_records = data.get("data", {}).get("list", [])
+            page_records = (data.get("data") or {}).get("list") or []
             if not page_records:
                 break
             records.extend(page_records)
             if len(page_records) < page_size:
                 break
+        records.sort(key=lambda item: safe_float(item.get("zdttm")) or 999999)
     except Exception as exc:
         return records, str(exc)
-
-    records.sort(key=lambda item: item.get("zdttm", 999999))
     return records, None
 
 
@@ -4336,6 +4453,7 @@ def fetch_stock_monthly(
     start_date: str,
     end_date: str,
     max_workers: int = 8,
+    sleep: float = 0,
 ) -> Dict[str, pd.DataFrame]:
     """拉取一组个股的前复权月线行情，用于月线平台突破组的多年底部测算。
 
@@ -4362,8 +4480,12 @@ def fetch_stock_monthly(
                 end_date=end_date,
             )
             return code, df
-        except Exception:
+        except Exception as exc:
+            print(f"[warn] monthly {code}: {exc}", file=sys.stderr)
             return code, None
+        finally:
+            if sleep > 0:
+                time.sleep(sleep)
 
     with ThreadPoolExecutor(max_workers=max(1, min(max_workers, len(codes)))) as executor:
         for code, df in executor.map(_one, codes):
@@ -4382,6 +4504,9 @@ def build_monthly_base_breakout_samples(
     breakout_tol: float = 0.02,
     min_base_months: int = 3,
     max_survivors: int = 150,
+    target_panel=None,
+    fetch_workers=8,
+    sleep=0,
 ) -> Dict[str, Any]:
     """全市场月线平台突破（替代原科创板月线突破）。
 
@@ -4413,6 +4538,8 @@ def build_monthly_base_breakout_samples(
         "data_source": "多年箱体来自 Tushare 前复权月 K（ts.pro_bar adj=qfq freq=M，本地仅约一年日线）；昨收/今收取已加载前复权日线，口径统一",
     }
 
+    requested = 0
+
     def _result(available: bool, candidates=None, series=None, monthly_map=None, reason=None) -> Dict[str, Any]:
         candidates = candidates or []
         series = series or {}
@@ -4424,6 +4551,7 @@ def build_monthly_base_breakout_samples(
             "summary": {
                 "candidate_count": len(candidates),
                 "survivors_fetched": len(monthly_map or {}),
+                "survivors_failed": requested - len(monthly_map or {}),
                 "total_amount_100m_yuan": round(sum(float(c.get("amount_100m_yuan") or 0) for c in candidates), 2),
                 "max_base_length_months": max((int(c.get("base_length_months") or 0) for c in candidates), default=0),
             },
@@ -4436,13 +4564,11 @@ def build_monthly_base_breakout_samples(
     if features is None or features.empty or "trade_date" not in features.columns:
         return _result(False, reason="无候选日线特征帧")
 
-    df = features.copy()
-    df["trade_date"] = df["trade_date"].astype(str)
-    for column in ("open", "high", "low", "close", "pct_chg", "amount", "vol", "history_days", "amount_ratio_20d"):
-        if column in df.columns:
-            df[column] = pd.to_numeric(df[column], errors="coerce")
-    df = df.loc[df["trade_date"] <= str(target_date)]
-    target_rows = df.loc[df["trade_date"] == str(target_date)].copy()
+    dates = features["trade_date"].astype(str)
+    target_rows = target_panel.copy() if target_panel is not None else features.loc[dates.eq(target_date)].copy()
+    for col in ("pct_chg", "amount", "close", "history_days"):
+        if col in target_rows:
+            target_rows[col] = pd.to_numeric(target_rows[col], errors="coerce")
     if target_rows.empty:
         return _result(True)
 
@@ -4459,30 +4585,26 @@ def build_monthly_base_breakout_samples(
     if target_rows.empty:
         return _result(True)
 
-    prelim: List[Dict[str, Any]] = []
-    for _, row in target_rows.iterrows():
-        code = str(row.get("ts_code") or "")
-        close = safe_float(row.get("close"))
-        pct = safe_float(row.get("pct_chg"))
-        hist = safe_float(row.get("history_days"))
-        amount = safe_float(row.get("amount"))
-        if not code or close is None or pct is None:
-            continue
-        if pct < up_threshold:  # 当天大涨
-            continue
-        if hist is not None and hist < 120:
-            continue
-        prelim.append({"ts_code": code, "amount": amount or 0.0, "row": row})
+    eligible = target_rows["pct_chg"].ge(up_threshold) & target_rows["close"].notna()
+    if "history_days" in target_rows:
+        eligible &= target_rows["history_days"].ge(120)
+    prelim = target_rows.loc[eligible].nlargest(max_survivors, "amount").to_dict("records")
     if not prelim:
         return _result(True)
-    prelim.sort(key=lambda item: -float(item["amount"]))
-    prelim = prelim[:max_survivors]
 
     if pro is None:
         return _result(False, reason="缺少 Tushare pro：无法拉取月线确认多年底部，本组跳过")
 
     start_dt = (ymd_to_dt(str(target_date)) - timedelta(days=(monthly_lookback_months + 2) * 31)).strftime("%Y%m%d")
-    monthly_map = fetch_stock_monthly(pro, [item["ts_code"] for item in prelim], start_dt, str(target_date))
+    codes = [row["ts_code"] for row in prelim]
+    requested = len(codes)
+    monthly_map = fetch_stock_monthly(pro, codes, start_dt, str(target_date), fetch_workers, sleep)
+    history = features.loc[features["ts_code"].isin(codes) & dates.le(target_date)].copy()
+    history["trade_date"] = history["trade_date"].astype(str)
+    for col in ("high", "low", "open", "close", "vol"):
+        if col in history:
+            history[col] = pd.to_numeric(history[col], errors="coerce")
+    histories = dict(tuple(history.sort_values("trade_date").groupby("ts_code")))
     if not monthly_map:
         return _result(False, reason="Tushare 月线拉取失败或为空，本组跳过")
 
@@ -4490,9 +4612,9 @@ def build_monthly_base_breakout_samples(
     candidates: List[Dict[str, Any]] = []
     series_by_code: Dict[str, Dict[str, Any]] = {}
 
-    for item in prelim:
-        code = item["ts_code"]
-        row = item["row"]
+    chart_data = {}
+    for row in prelim:
+        code = row["ts_code"]
         mdf = monthly_map.get(code)
         if mdf is None or mdf.empty:
             continue
@@ -4504,14 +4626,13 @@ def build_monthly_base_breakout_samples(
         mdf["_month"] = pd.to_datetime(mdf["trade_date"], format="%Y%m%d", errors="coerce").dt.to_period("M")
         mdf = mdf.dropna(subset=["_month", "close", "high"]).sort_values("_month")
         # 接口里的当前月（可能不完整）丢弃，当前月统一用已加载日线合成。
-        completed = mdf.loc[mdf["_month"] < cur_month]
+        completed = mdf.loc[mdf["_month"] < cur_month].tail(max(0, monthly_lookback_months - 1))
         if len(completed) < min_base_months:
             continue
 
         # 当前月 bar：用已加载日线本自然月（截至 target）合成。
-        cur_daily = df.loc[df["ts_code"] == code].copy()
-        cur_daily["_month"] = pd.to_datetime(cur_daily["trade_date"], format="%Y%m%d", errors="coerce").dt.to_period("M")
-        cur_daily = cur_daily.loc[cur_daily["_month"] == cur_month].sort_values("trade_date")
+        sub = histories[code]
+        cur_daily = sub.loc[sub["trade_date"].str[:6].eq(target_date[:6])]
         cur_close = safe_float(row.get("close"))
         if cur_close is None and not cur_daily.empty:
             cur_close = safe_float(cur_daily["close"].iloc[-1])
@@ -4539,7 +4660,7 @@ def build_monthly_base_breakout_samples(
         # （今收 ≥ 上沿×(1-breakout_tol)）。容差是单边的、只管下沿：雅克这类长底突破常是「大涨日收在
         # 前高一线、次日才收上去」，0 容差会因毫厘漏掉；上沿保持敞开——果断收上箱体的强突破照收，而
         # 「早已冲到箱体上方/已翻倍」的票由「昨收 < 上沿」这条天然挡掉，不需要上限。
-        prev_rows = df.loc[(df["ts_code"] == code) & (df["trade_date"] < str(target_date))]
+        prev_rows = sub.loc[sub["trade_date"] < target_date]
         prev_close = (
             safe_float(prev_rows.sort_values("trade_date")["close"].iloc[-1])
             if not prev_rows.empty else None
@@ -4582,6 +4703,16 @@ def build_monthly_base_breakout_samples(
             ),
         })
 
+        chart_data[code] = completed, cur_open, cur_high, cur_low, cur_close, cur_vol
+
+    candidates.sort(key=lambda it: (
+        -int(it.get("base_length_months") or 0),
+        -float(it.get("amount_100m_yuan") or 0),
+    ))
+    candidates = candidates[:sample_limit]
+    for candidate in candidates:
+        code = candidate["ts_code"]
+        completed, cur_open, cur_high, cur_low, cur_close, cur_vol = chart_data[code]
         # 月线序列（供 HTML 月线图：底部箱体阴影 + pivot 线 + 突破月）。
         chart_rows: List[Dict[str, Any]] = []
         for _, mrow in completed.iterrows():
@@ -4602,19 +4733,14 @@ def build_monthly_base_breakout_samples(
             "vol": round_optional(cur_vol, 2),
         })
         series_by_code[code] = {
-            "name": nullable_value(row.get("name")),
+            "name": candidate["name"],
             "ts_code": code,
-            "base_top_pivot": round_optional(pivot, 2),
-            "base_start_month": str(pivot_month),
+            "base_top_pivot": candidate["base_top_pivot"],
+            "base_start_month": candidate["base_start_month"],
             "breakout_month": str(cur_month),
             "records": chart_rows[-monthly_lookback_months:],
         }
 
-    candidates.sort(key=lambda it: (
-        -int(it.get("base_length_months") or 0),
-        -float(it.get("amount_100m_yuan") or 0),
-    ))
-    candidates = candidates[:sample_limit]
     kept_codes = {c["ts_code"] for c in candidates}
     series_by_code = {k: v for k, v in series_by_code.items() if k in kept_codes}
     return _result(True, candidates=candidates, series=series_by_code, monthly_map=monthly_map)
@@ -4646,7 +4772,7 @@ def build_early_limit_up_1030_samples(
             return {}
         indexed = df.copy()
         indexed["ts_code"] = indexed["ts_code"].astype(str)
-        return indexed.set_index("ts_code", drop=False).to_dict(orient="index")
+        return indexed.drop_duplicates("ts_code", keep="last").set_index("ts_code", drop=False).to_dict(orient="index")
 
     panel_by_ts = frame_by_ts_code(panel)
     basic_by_ts = frame_by_ts_code(basic)
@@ -4668,6 +4794,9 @@ def build_early_limit_up_1030_samples(
         if not ts_code:
             continue
         panel_row = panel_by_ts.get(ts_code)
+        name = name or str((panel_row or {}).get("name") or "")
+        if "ST" in name.upper():
+            continue
         basic_row = basic_by_ts.get(ts_code)
 
         total_mv_100m = None
@@ -4701,7 +4830,10 @@ def build_early_limit_up_1030_samples(
         str(item.get("first_limit_time") or "999999"),
         -float(item.get("total_mv_100m_yuan") or 0),
     ))
-    candidates = candidates[:sample_limit]
+    unique = {}
+    for candidate in candidates:
+        unique.setdefault(candidate["ts_code"], candidate)
+    candidates = list(unique.values())[:sample_limit]
     return {
         "available": True,
         "source": "JRJ zdt record",
@@ -4742,6 +4874,8 @@ def build_feature_group_overlaps(groups: Dict[str, Dict[str, Any]]) -> List[Dict
                 "group_reasons": {},
                 "evidence_by_group": {},
             })
+            if group_key in item["matched_group_keys"]:
+                continue
             if not item.get("name") and candidate.get("name"):
                 item["name"] = candidate.get("name")
             item["matched_groups"].append(labels.get(group_key, group_key))
@@ -4782,6 +4916,8 @@ def build_feature_group_analysis_samples(
     discount_low_recency_days: int,
     pro=None,
     full_market_features: Optional[pd.DataFrame] = None,
+    fetch_workers=8,
+    sleep=0,
 ) -> Dict[str, Any]:
     capacity_group = build_capacity_up_samples(
         panel,
@@ -4795,14 +4931,17 @@ def build_feature_group_analysis_samples(
     # 候选池。无全市场帧时回退到 features。
     monthly_group = build_monthly_base_breakout_samples(
         full_market_features if full_market_features is not None and not full_market_features.empty else features,
-        target_date, sample_limit, pro=pro,
+        target_date, sample_limit, pro=pro, target_panel=panel, fetch_workers=fetch_workers, sleep=sleep,
     )
     early_group = build_early_limit_up_1030_samples(target_date, panel, basic, sample_limit)
     # 折扣启动需要 candidate_panel（候选池目标日切片，带 daily_basic 市值与量能特征），
     # 折扣本身（前高之后最低价 / 前高收盘价）按多日序列在 features 上另算后附到该切片。
     discount_panel = candidate_panel
     if candidate_panel is not None and not candidate_panel.empty:
-        disc_map = attach_discount_after_high(features, target_date, discount_high_lookback)
+        eligible = candidate_panel["pct_chg"].gt(discount_pct_chg_threshold) & candidate_panel["amount"].gt(discount_amount_threshold_100m_yuan * 100000)
+        eligible &= candidate_panel.get("total_mv", pd.Series(np.nan, index=candidate_panel.index)).gt(discount_market_cap_threshold_100m_yuan * 10000)
+        discount_codes = candidate_panel.loc[eligible, "ts_code"]
+        disc_map = attach_discount_after_high(features.loc[features["ts_code"].isin(discount_codes)], target_date, discount_high_lookback)
         discount_panel = candidate_panel.copy()
         keys = discount_panel["ts_code"].astype(str)
         for field in ("prev_high_close", "prev_high_date", "post_low", "post_low_date",
@@ -4865,6 +5004,8 @@ def compact_records(records: List[Dict[str, Any]], fields: List[str], limit: int
 
 def compact_index_trend(index: Dict[str, Any]) -> Dict[str, Any]:
     return {
+        "available": index.get("available"),
+        "reason": index.get("reason"),
         "name": index.get("name"),
         "ts_code": index.get("ts_code"),
         "latest": index.get("latest"),
@@ -5215,19 +5356,7 @@ def collect_candidate_codes(
             "ts_code",
         ].dropna().astype(str)
     )
-    market = (
-        screening_features["market"].fillna("").astype(str)
-        if "market" in screening_features.columns
-        else pd.Series("", index=screening_features.index)
-    )
-    ts_codes = screening_features["ts_code"].fillna("").astype(str)
-    star_codes = set(
-        screening_features.loc[
-            market.eq("科创板") | ts_codes.str.startswith(("688", "689")),
-            "ts_code",
-        ].dropna().astype(str)
-    )
-    m5_codes = capacity_codes | star_codes | discount_codes
+    m5_codes = capacity_codes | discount_codes
 
     return {
         "m2": m2_codes,
@@ -5238,7 +5367,7 @@ def collect_candidate_codes(
 
 
 def build_assembled_checks(evidence: Dict[str, Any]) -> Dict[str, Any]:
-    money_records = (evidence.get("money_effect_samples") or {}).get("candidates", [])
+    money_records = evidence.get("recent_money_effect_leaders") or (evidence.get("money_effect_samples") or {}).get("candidates", [])
     decline_records = (evidence.get("volume_decline_samples") or {}).get("candidates", [])
     decline_by_code = {item.get("ts_code"): item for item in decline_records if item.get("ts_code")}
     overlaps: List[Dict[str, Any]] = []
@@ -5251,6 +5380,7 @@ def build_assembled_checks(evidence: Dict[str, Any]) -> Dict[str, Any]:
                 "name": item.get("name") or decline.get("name"),
                 "money_amount_100m_yuan": item.get("amount_100m_yuan"),
                 "money_pct_chg": item.get("pct_chg"),
+                "money_trade_date": item.get("trade_date"),
                 "decline_pct_chg": decline.get("pct_chg"),
                 "decline_intensity": decline.get("decline_intensity"),
                 "decline_amount_ratio_20d": decline.get("amount_ratio_20d"),
@@ -5262,15 +5392,15 @@ def build_assembled_checks(evidence: Dict[str, Any]) -> Dict[str, Any]:
             "source": "market_panel.build_assembled_checks",
         },
         "m3_m4_overlap": {
-            "description": "赚钱效应候选池与爆量下跌候选池的交集。只有 M3 ★★★ 主线代表股出现在这里时，最终聚合智能体才应升级为主线见顶预警。",
+            "description": "此前五个交易日赚钱效应候选与今日爆量下跌候选的交集。只有 M3 ★★★ 主线代表股出现在这里时，最终聚合智能体才应升级为主线见顶预警。",
             "count": len(overlaps),
             "records": overlaps,
         },
     }
 
 
-def build_module_contexts(evidence: Dict[str, Any]) -> Dict[str, Any]:
-    context = build_report_context(evidence)
+def build_module_contexts(evidence: Dict[str, Any], report_context=None, **limits) -> Dict[str, Any]:
+    context = report_context if report_context is not None else build_report_context(evidence, **limits)
     metadata = context.get("metadata", {})
     return {
         "meta": {
@@ -5319,7 +5449,7 @@ def build_panel(args: argparse.Namespace) -> Dict[str, Any]:
     # 折扣启动的"前高"需要回看 discount_high_lookback 个交易日，月线10月均线还需 ~11 个
     # 自然月（≈230 交易日）的历史，所以实际加载窗口取二者上界并留余量（+50）。其他模块只用
     # 近端数据，多出的历史不改变其结果，仅让候选股的多日特征帧更长。
-    effective_lookback = max(args.lookback, int(getattr(args, "discount_high_lookback", 0) or 0) + 50)
+    effective_lookback = max(args.lookback, 230, int(getattr(args, "discount_high_lookback", 0) or 0) + 50)
     target_date, trade_dates = fetch_trade_dates(
         pro,
         asof,
@@ -5348,7 +5478,7 @@ def build_panel(args: argparse.Namespace) -> Dict[str, Any]:
             args.sleep,
             cache_enabled,
             args.refresh_cache,
-            fetch_workers,
+            max(1, fetch_workers - 4),
         )
         adj_factor_future = executor.submit(
             fetch_adj_factors_by_trade_dates,
@@ -5357,7 +5487,7 @@ def build_panel(args: argparse.Namespace) -> Dict[str, Any]:
             args.sleep,
             cache_enabled,
             args.refresh_cache,
-            min(fetch_workers, 3),
+            1,
         )
         basic_future = executor.submit(
             fetch_by_trade_dates,
@@ -5420,10 +5550,14 @@ def build_panel(args: argparse.Namespace) -> Dict[str, Any]:
     }
 
     # 板制涨跌停判定必须在 qfq 之前用未复权价格做分位比对。
-    limit_flags = compute_limit_flags(daily, stock_basic)
-    daily, price_adjustment = apply_qfq_adjustment(daily, adj_factors, target_date)
-    timer.mark("qfq_adjustment")
-
+    try:
+        history_dates = read_market_history_trade_dates()
+    except Exception as exc:
+        print(f"[warn] could not inspect market history dates: {exc}", file=sys.stderr)
+        history_dates = set()
+    flag_dates = set(market_history_backfill_dates(target_date, trade_dates, history_dates))
+    flag_dates.update([target_date, previous_trade_date])
+    limit_flags = compute_limit_flags(daily.loc[daily["trade_date"].astype(str).isin(flag_dates)], stock_basic)
     market_history_update = update_market_history_window(
         target_date,
         trade_dates,
@@ -5437,171 +5571,187 @@ def build_panel(args: argparse.Namespace) -> Dict[str, Any]:
         margin_net_buy_trade_date=margin_trade_date,
         margin_balance=margin_balance,
         limit_flags=limit_flags,
+        existing_dates=history_dates,
+        refresh_chart=not getattr(args, "defer_chart", False),
     )
     timer.mark("market_history_update")
+    daily, price_adjustment = apply_qfq_adjustment(daily, adj_factors, target_date)
+    timer.mark("qfq_adjustment")
+
+
 
     # market_trend is network-bound (Tushare index klines + Baostock styles) and
     # independent of the pandas stages below, so it runs concurrently. It must
     # start after update_market_history_window: its sentiment block reads the
     # market_history rows written there.
     market_trend_executor = ThreadPoolExecutor(max_workers=1)
-    market_trend_started = time.perf_counter()
-    market_trend_future = market_trend_executor.submit(
-        build_market_trend,
-        pro,
-        target_date,
-        trade_dates,
-        args.market_trend_days,
-        args.index_kline_days,
-        cache_enabled,
-        args.refresh_cache,
-    )
-
-    screening_features = add_screening_features(daily)
-    timer.mark("screening_features")
-    panel = screening_features.loc[screening_features["trade_date"] == target_date].copy()
-    if panel.empty:
-        raise RuntimeError(f"No daily rows for resolved trade date {target_date}.")
-    previous_panel = (
-        screening_features.loc[screening_features["trade_date"] == previous_trade_date].copy()
-        if previous_trade_date
-        else pd.DataFrame()
-    )
-
-    panel = merge_optional(panel, basic, ["ts_code", "trade_date"])
-    limit_flag_columns = limit_flags[["ts_code", "trade_date", "is_limit_up", "is_limit_down"]] if not limit_flags.empty else pd.DataFrame()
-    panel = merge_optional(panel, limit_flag_columns, ["ts_code", "trade_date"])
-    if not previous_panel.empty:
-        previous_panel = merge_optional(previous_panel, limit_flag_columns, ["ts_code", "trade_date"])
-
-    if not stock_basic.empty:
-        panel = panel.merge(stock_basic, on="ts_code", how="left")
-        screening_features = screening_features.merge(stock_basic, on="ts_code", how="left")
-        if not previous_panel.empty:
-            previous_panel = previous_panel.merge(stock_basic, on="ts_code", how="left")
-    else:
-        panel["name"] = None
-        panel["market"] = None
-        screening_features["name"] = None
-        screening_features["market"] = None
-        if not previous_panel.empty:
-            previous_panel["name"] = None
-            previous_panel["market"] = None
-
-    panel, index_summary = add_index_features(panel, index_daily)
-    previous_index_summary = summarize_index(index_daily, previous_trade_date or "")
-
-    candidate_code_groups = collect_candidate_codes(
-        screening_features=screening_features,
-        panel=panel,
-        trade_dates=trade_dates,
-        args=args,
-        index_summary=index_summary,
-    )
-    candidate_codes: Set[str] = set().union(*candidate_code_groups.values()) if candidate_code_groups else set()
-    candidate_daily = daily.loc[daily["ts_code"].astype(str).isin(candidate_codes)].copy()
-    features = add_numeric_features(candidate_daily) if not candidate_daily.empty else pd.DataFrame(columns=daily.columns)
-    if not stock_basic.empty and not features.empty:
-        features = features.merge(stock_basic, on="ts_code", how="left")
-    elif not features.empty:
-        features["name"] = None
-        features["market"] = None
-
-    candidate_panel = (
-        features.loc[features["trade_date"] == target_date].copy()
-        if not features.empty and "trade_date" in features.columns
-        else pd.DataFrame()
-    )
-    candidate_panel = merge_optional(candidate_panel, basic, ["ts_code", "trade_date"])
-    if not candidate_panel.empty:
-        candidate_panel = merge_optional(candidate_panel, limit_flag_columns, ["ts_code", "trade_date"])
-        candidate_panel, _ = add_index_features(candidate_panel, index_daily)
-    timer.mark("candidate_features")
-
-    limit_df = pd.DataFrame()
-    previous_limit_df = pd.DataFrame()
-    if args.with_limit and not args.skip_limit:
-        limit_df = fetch_limit_list(pro, target_date)
-        if previous_trade_date:
-            previous_limit_df = fetch_limit_list(pro, previous_trade_date)
-
-    market_temperature = build_market_temperature(panel, index_summary)
-    previous_market_temperature = (
-        build_market_temperature(previous_panel, previous_index_summary)
-        if previous_panel is not None and not previous_panel.empty
-        else {}
-    )
-    limit_stats = build_limit_stats(limit_df)
-    previous_limit_stats = build_limit_stats(previous_limit_df)
-
-    money_effect = build_money_effect_samples(
-        candidate_panel,
-        pct_chg_threshold=args.money_pct_threshold,
-        amount_threshold_100m_yuan=args.money_amount_threshold,
-        sample_limit=args.money_sample_limit,
-        market_panel=panel,
-    )
-    volume_decline = build_volume_decline_samples(
-        candidate_panel,
-        pct_chg_max=args.decline_pct_max,
-        amount_ratio_min=args.decline_volume_ratio,
-        amount_threshold_100m_yuan=args.decline_amount_threshold,
-        sample_limit=args.decline_sample_limit,
-    )
-    feature_group_analysis = build_feature_group_analysis_samples(
-        features=features,
-        panel=panel,
-        basic=basic,
-        candidate_panel=candidate_panel,
-        target_date=target_date,
-        sample_limit=args.feature_sample_limit,
-        capacity_market_cap_threshold_100m_yuan=args.capacity_market_cap_threshold,
-        capacity_amount_threshold_100m_yuan=args.capacity_amount_threshold,
-        capacity_pct_chg_threshold=args.capacity_pct_threshold,
-        discount_market_cap_threshold_100m_yuan=args.discount_market_cap_threshold,
-        discount_amount_threshold_100m_yuan=args.discount_amount_threshold,
-        discount_pct_chg_threshold=args.discount_pct_threshold,
-        discount_min=args.discount_min,
-        discount_max=args.discount_max,
-        discount_pre_contraction_max=args.discount_pre_contraction_max,
-        discount_volume_expansion_min=args.discount_volume_expansion_min,
-        discount_high_lookback=args.discount_high_lookback,
-        discount_low_recency_days=args.discount_low_recency_days,
-        pro=pro,
-        full_market_features=screening_features,
-    )
-    timer.mark("modules")
-    stock_kline_records = build_stock_kline_records(
-        daily=daily,
-        stock_basic=stock_basic,
-        targets=collect_stock_kline_targets(money_effect, feature_group_analysis),
-        target_date=target_date,
-        kline_days=args.index_kline_days,
-    )
-    # 月线平台突破组：把月线序列（多年箱体 + pivot + 突破月）注入 kline 展示层供 HTML 月线图，
-    # 同时从证据里弹出，避免几十行月线大数组污染模型读取的 evidence 主体。
-    monthly_breakout_group = (feature_group_analysis.get("groups") or {}).get("monthly_base_breakout") or {}
-    monthly_series = (
-        monthly_breakout_group.pop("monthly_series_by_ts_code", {})
-        if isinstance(monthly_breakout_group, dict) else {}
-    )
-    if monthly_series:
-        stock_kline_records["monthly"] = {
-            "by_ts_code": monthly_series,
-            "name_to_ts_code": {
-                (item.get("name") or code): code
-                for code, item in monthly_series.items()
-                if isinstance(item, dict)
-            },
-        }
-    timer.mark("stock_klines")
-
     try:
+        market_trend_started = time.perf_counter()
+        market_trend_future = market_trend_executor.submit(
+            build_market_trend,
+            pro,
+            target_date,
+            trade_dates,
+            args.market_trend_days,
+            args.index_kline_days,
+            cache_enabled,
+            args.refresh_cache,
+        )
+
+        screening_features = add_screening_features(daily)
+        timer.mark("screening_features")
+        panel = screening_features.loc[screening_features["trade_date"] == target_date].copy()
+        if panel.empty:
+            raise RuntimeError(f"No daily rows for resolved trade date {target_date}.")
+        previous_panel = (
+            screening_features.loc[screening_features["trade_date"] == previous_trade_date].copy()
+            if previous_trade_date
+            else pd.DataFrame()
+        )
+
+        panel = merge_optional(panel, basic, ["ts_code", "trade_date"])
+        limit_flag_columns = limit_flags[["ts_code", "trade_date", "is_limit_up", "is_limit_down"]] if not limit_flags.empty else pd.DataFrame()
+        panel = merge_optional(panel, limit_flag_columns, ["ts_code", "trade_date"])
+        if not previous_panel.empty:
+            previous_panel = merge_optional(previous_panel, limit_flag_columns, ["ts_code", "trade_date"])
+
+        if not stock_basic.empty:
+            panel = panel.merge(stock_basic, on="ts_code", how="left")
+            if not previous_panel.empty:
+                previous_panel = previous_panel.merge(stock_basic, on="ts_code", how="left")
+        else:
+            panel["name"] = None
+            panel["market"] = None
+            if not previous_panel.empty:
+                previous_panel["name"] = None
+                previous_panel["market"] = None
+
+        panel, index_summary = add_index_features(panel, index_daily)
+        previous_index_summary = summarize_index(index_daily, previous_trade_date or "")
+
+        candidate_code_groups = collect_candidate_codes(
+            screening_features=screening_features,
+            panel=panel,
+            trade_dates=trade_dates,
+            args=args,
+            index_summary=index_summary,
+        )
+        candidate_codes: Set[str] = set().union(*candidate_code_groups.values()) if candidate_code_groups else set()
+        candidate_daily = daily.loc[daily["ts_code"].astype(str).isin(candidate_codes)].copy()
+        features = add_numeric_features(candidate_daily) if not candidate_daily.empty else pd.DataFrame(columns=daily.columns)
+        if not stock_basic.empty and not features.empty:
+            features = features.merge(stock_basic, on="ts_code", how="left")
+        elif not features.empty:
+            features["name"] = None
+            features["market"] = None
+
+        candidate_panel = (
+            features.loc[features["trade_date"] == target_date].copy()
+            if not features.empty and "trade_date" in features.columns
+            else pd.DataFrame()
+        )
+        candidate_panel = merge_optional(candidate_panel, basic, ["ts_code", "trade_date"])
+        if not candidate_panel.empty:
+            candidate_panel = merge_optional(candidate_panel, limit_flag_columns, ["ts_code", "trade_date"])
+            candidate_panel, _ = add_index_features(candidate_panel, index_daily)
+        timer.mark("candidate_features")
+
+        limit_df = pd.DataFrame()
+        previous_limit_df = pd.DataFrame()
+        if args.with_limit and not args.skip_limit:
+            limit_df = fetch_limit_list(pro, target_date)
+            if previous_trade_date:
+                previous_limit_df = fetch_limit_list(pro, previous_trade_date)
+
+        market_temperature = build_market_temperature(panel, index_summary)
+        previous_market_temperature = (
+            build_market_temperature(previous_panel, previous_index_summary)
+            if previous_panel is not None and not previous_panel.empty
+            else {}
+        )
+        limit_stats = build_limit_stats(limit_df)
+        previous_limit_stats = build_limit_stats(previous_limit_df)
+
+        money_effect = build_money_effect_samples(
+            candidate_panel,
+            pct_chg_threshold=args.money_pct_threshold,
+            amount_threshold_100m_yuan=args.money_amount_threshold,
+            sample_limit=args.money_sample_limit,
+            market_panel=panel,
+        )
+        volume_decline = build_volume_decline_samples(
+            candidate_panel,
+            pct_chg_max=args.decline_pct_max,
+            amount_ratio_min=args.decline_volume_ratio,
+            amount_threshold_100m_yuan=args.decline_amount_threshold,
+            sample_limit=args.decline_sample_limit,
+        )
+        feature_group_analysis = build_feature_group_analysis_samples(
+            features=features,
+            panel=panel,
+            basic=basic,
+            candidate_panel=candidate_panel,
+            target_date=target_date,
+            sample_limit=args.feature_sample_limit,
+            capacity_market_cap_threshold_100m_yuan=args.capacity_market_cap_threshold,
+            capacity_amount_threshold_100m_yuan=args.capacity_amount_threshold,
+            capacity_pct_chg_threshold=args.capacity_pct_threshold,
+            discount_market_cap_threshold_100m_yuan=args.discount_market_cap_threshold,
+            discount_amount_threshold_100m_yuan=args.discount_amount_threshold,
+            discount_pct_chg_threshold=args.discount_pct_threshold,
+            discount_min=args.discount_min,
+            discount_max=args.discount_max,
+            discount_pre_contraction_max=args.discount_pre_contraction_max,
+            discount_volume_expansion_min=args.discount_volume_expansion_min,
+            discount_high_lookback=args.discount_high_lookback,
+            discount_low_recency_days=args.discount_low_recency_days,
+            pro=pro,
+            full_market_features=screening_features,
+            fetch_workers=fetch_workers, sleep=args.sleep,
+        )
+        timer.mark("modules")
+        stock_kline_records = build_stock_kline_records(
+            daily=daily,
+            stock_basic=stock_basic,
+            targets=collect_stock_kline_targets(money_effect, feature_group_analysis),
+            target_date=target_date,
+            kline_days=args.index_kline_days,
+        )
+        # 月线平台突破组：把月线序列（多年箱体 + pivot + 突破月）注入 kline 展示层供 HTML 月线图，
+        # 同时从证据里弹出，避免几十行月线大数组污染模型读取的 evidence 主体。
+        monthly_breakout_group = (feature_group_analysis.get("groups") or {}).get("monthly_base_breakout") or {}
+        monthly_series = (
+            monthly_breakout_group.pop("monthly_series_by_ts_code", {})
+            if isinstance(monthly_breakout_group, dict) else {}
+        )
+        if monthly_series:
+            stock_kline_records["monthly"] = {
+                "by_ts_code": monthly_series,
+                "name_to_ts_code": {
+                    (item.get("name") or code): code
+                    for code, item in monthly_series.items()
+                    if isinstance(item, dict)
+                },
+            }
+        timer.mark("stock_klines")
+
         market_trend = market_trend_future.result()
     finally:
-        market_trend_executor.shutdown(wait=False)
+        market_trend_executor.shutdown(wait=True)
     timer.mark("market_trend_join_wait")
     timer.timings["market_trend_concurrent"] = round(time.perf_counter() - market_trend_started, 3)
+    recent = screening_features.loc[
+        screening_features["trade_date"].isin(trade_dates[-6:-1])
+        & screening_features["pct_chg"].ge(args.money_pct_threshold)
+        & screening_features["amount"].ge(args.money_amount_threshold * 100000)
+    ].sort_values(["trade_date", "amount"], ascending=[True, False])
+    recent = recent.groupby("trade_date").head(args.money_sample_limit).drop_duplicates("ts_code", keep="last")
+    recent_leaders = recent.assign(amount_100m_yuan=recent["amount"] / 100000)[
+        ["ts_code", "trade_date", "pct_chg", "amount_100m_yuan"]
+    ].to_dict("records")
+    concentration = build_amount_concentration(
+        screening_features, target_date, previous_trade_date, sample_features=features
+    )
     timer.timings["total"] = timer.total()
     return {
         "metadata": {
@@ -5641,12 +5791,7 @@ def build_panel(args: argparse.Namespace) -> Dict[str, Any]:
         ),
         "market_trend": market_trend,
         "market_history_update": market_history_update,
-        "amount_concentration": build_amount_concentration(
-            screening_features,
-            target_date,
-            previous_trade_date,
-            sample_features=features,
-        ),
+        "amount_concentration": concentration,
         "limit_stats": limit_stats,
         "limit_stats_previous": previous_limit_stats,
         "limit_stats_change": (
@@ -5654,6 +5799,7 @@ def build_panel(args: argparse.Namespace) -> Dict[str, Any]:
             if limit_stats.get("available") and previous_limit_stats.get("available")
             else {}
         ),
+        "recent_money_effect_leaders": recent_leaders,
         "money_effect_samples": money_effect,
         "volume_decline_samples": volume_decline,
         "feature_group_analysis_samples": feature_group_analysis,

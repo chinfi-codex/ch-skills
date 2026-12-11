@@ -13,7 +13,9 @@ import argparse
 import contextlib
 import io
 import json
+import math
 import os
+from concurrent.futures import ThreadPoolExecutor
 import shutil
 import sys
 from datetime import datetime
@@ -26,6 +28,18 @@ import market_panel
 SCRIPT_ROOT = Path(__file__).resolve().parent
 SKILL_ROOT = SCRIPT_ROOT.parent
 DEFAULT_REPORTS_DIR = SKILL_ROOT / "reports"
+
+
+def _json_dumps(value, **options):
+    def clean(item):
+        if isinstance(item, float) and not math.isfinite(item):
+            return None
+        if isinstance(item, dict):
+            return {key: clean(v) for key, v in item.items()}
+        if isinstance(item, (tuple, list)):
+            return [clean(v) for v in item]
+        return item
+    return json.dumps(clean(value), allow_nan=False, **options)
 
 
 def clear_proxy_env(env: dict) -> dict:
@@ -52,7 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Run market_panel.py safely and write UTF-8 evidence/context files."
     )
     parser.add_argument(
-        "--cleanup",
+        "--cleanup", nargs="?", const="",
         default=None,
         metavar="YYYYMMDD",
         help="Delete intermediate artifacts (evidence/kline/stderr/context/module_context) for the date, keep report md/html, then exit.",
@@ -75,6 +89,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--context-out", default=None, help="Legacy compact report_context JSON path; written only when set.")
     parser.add_argument("--module-context-dir", default=None, help="Directory for module-level subagent JSON files.")
     parser.add_argument("--no-module-context", action="store_true", help="Skip module-level subagent JSON files.")
+    parser.add_argument("--no-trend-state", action="store_true")
     parser.add_argument("--no-extreme-state", action="store_true", help="Skip the extreme_state card (bottom washout score / top crowding score).")
     parser.add_argument("--extreme-backfill", type=int, default=0, help="Backfill N trading days of extreme-state metrics before scoring (first run: 300).")
     parser.add_argument("--no-forward-odds", action="store_true", help="Skip the forward_odds card (emotion pulse + conditional forward distributions).")
@@ -136,15 +151,9 @@ def refresh_and_verify_market_chart_data(resolved_date: str) -> Path:
     therefore must be refreshed independently on every report run.
     """
     # 窗口锚在报告日：回溯历史日报时若锚在全表末尾，目标日不在记录里会被门禁拦下
-    chart_path = market_panel.write_market_history_json(end_date=resolved_date)
-    payload = json.loads(chart_path.read_text(encoding="utf-8"))
-    records = payload.get("records") or []
-    record_dates = {
-        str(row.get("trade_date") or "")
-        for row in records
-        if isinstance(row, dict)
-    }
-    window_end = str((payload.get("metadata") or {}).get("window_end") or "")
+    chart_path, metadata, record_dates = market_panel.write_market_history_json(
+        end_date=resolved_date, return_metadata=True)
+    window_end = metadata.get("window_end")
     if resolved_date not in record_dates:
         raise RuntimeError(
             "market chart data freshness gate failed: "
@@ -213,9 +222,10 @@ def write_module_contexts(
     extreme_state: Optional[Dict[str, Any]] = None,
     forward_odds_card: Optional[Dict[str, Any]] = None,
     concentration_card: Optional[Dict[str, Any]] = None,
+    report_context=None,
 ) -> None:
     module_dir.mkdir(parents=True, exist_ok=True)
-    for name, payload in market_panel.build_module_contexts(evidence).items():
+    for name, payload in market_panel.build_module_contexts(evidence, report_context=report_context).items():
         if name == "module1_market_trend":
             if trend_card is not None:
                 payload["trend_state_card"] = trend_card
@@ -226,7 +236,7 @@ def write_module_contexts(
             if concentration_card is not None:
                 payload["turnover_concentration"] = concentration_card
         (module_dir / f"{name}.json").write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2),
+            _json_dumps(payload, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
 
@@ -252,6 +262,8 @@ def _concentration_summary(card: Optional[Dict[str, Any]]) -> Optional[str]:
     top = readings.get("1pct") or {}
     if not top.get("available"):
         return top.get("reason")
+    if top.get("cr_pct") is None:
+        return "CR1% 数据缺失"
     cond = top.get("env_matched_percentile")
     cond_txt = f"{cond:g}" if isinstance(cond, (int, float)) else "样本不足"
     return (
@@ -338,9 +350,11 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     reports_dir = Path(args.reports_dir)
 
-    if args.cleanup:
-        result = cleanup_intermediates(reports_dir, args.cleanup)
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+    if args.cleanup is not None:
+        if not (args.cleanup or args.asof):
+            parser.error("--cleanup requires a date or --asof")
+        result = cleanup_intermediates(reports_dir, market_panel.normalize_date(args.cleanup or args.asof))
+        print(_json_dumps(result, ensure_ascii=False, indent=2))
         return 0
 
     reports_dir.mkdir(parents=True, exist_ok=True)
@@ -348,65 +362,63 @@ def main(argv: Optional[List[str]] = None) -> int:
     preliminary_evidence = Path(args.evidence_out) if args.evidence_out else reports_dir / f"{default_stem(args.asof)}.json"
     stderr_path = Path(args.stderr_out) if args.stderr_out else sibling_stderr_path(preliminary_evidence)
 
+    stderr_path.parent.mkdir(parents=True, exist_ok=True)
     env = clear_proxy_env(os.environ)
     panel_argv = build_panel_argv(args, extra_args)
     stderr_buffer = io.StringIO()
     try:
         panel_args = market_panel.build_arg_parser().parse_args(panel_argv)
+        panel_args.defer_chart = True
         with patched_environment(env), contextlib.redirect_stderr(stderr_buffer):
             evidence = market_panel.build_panel(panel_args)
     finally:
         stderr_path.write_text(stderr_buffer.getvalue(), encoding="utf-8")
 
     resolved_date = evidence.get("metadata", {}).get("resolved_trade_date") or market_panel.normalize_date(args.asof)
-    # 极值轴与趋势轴正交：前者抓两端拐点（快变量），后者描述所处阶段（慢变量）
-    extreme_state: Optional[Dict[str, Any]] = None
-    if not args.no_extreme_state:
-        extreme_state = build_extreme_state_card(resolved_date, args.extreme_backfill)
-        evidence["extreme_state"] = extreme_state
-    # 趋势卡也进 evidence：HTML 的 100 个交易日轨迹图要从 evidence 读轨迹，而模块级
-    # JSON 只给模型看、渲染器不读它
-    trend_card: Optional[Dict[str, Any]] = None
-    if not args.no_module_context:
-        trend_card = build_trend_state_card(resolved_date)
-        evidence["trend_state_card"] = trend_card
-    # 前瞻轴与另外两根正交：趋势轴说所处阶段、极值轴抓两端拐点，这根只回答
-    # 「历史上出现同类读数之后发生了什么」，输出条件分布而非结论
-    forward_odds_card: Optional[Dict[str, Any]] = None
-    if not args.no_forward_odds:
-        forward_odds_card = build_forward_odds_card(resolved_date, args.forward_odds_full)
-        evidence["forward_odds"] = forward_odds_card
-    # 集中度轴与前三根正交：趋势说阶段、极值抓拐点、前瞻给条件分布，这根只回答
-    # 「成交额向头部的集中里，有多少是主动吸筹、多少是缩量市的机械效应」
-    concentration_card: Optional[Dict[str, Any]] = None
-    if not args.no_concentration:
-        concentration_card = build_concentration_card(resolved_date, args.concentration_backfill)
-        evidence["turnover_concentration"] = concentration_card
-    market_chart_path = refresh_and_verify_market_chart_data(resolved_date)
-    evidence_path = Path(args.evidence_out) if args.evidence_out else reports_dir / f"evidence_{resolved_date}_utf8.json"
-    if args.stderr_out is None:
-        stderr_path = sibling_stderr_path(evidence_path)
+    jobs = [
+        ("extreme_state", args.no_extreme_state, build_extreme_state_card, (args.extreme_backfill,)),
+        ("trend_state_card", args.no_trend_state, build_trend_state_card, ()),
+        ("forward_odds", args.no_forward_odds, build_forward_odds_card, (args.forward_odds_full,)),
+        ("turnover_concentration", args.no_concentration, build_concentration_card, (args.concentration_backfill,)),
+    ]
+    try:
+        with contextlib.redirect_stderr(stderr_buffer):
+            market_chart_path = refresh_and_verify_market_chart_data(resolved_date)
+            with ThreadPoolExecutor(max_workers=4) as executor:
+                futures = {name: executor.submit(fn, resolved_date, *options)
+                           for name, disabled, fn, options in jobs if not disabled}
+                evidence.update({name: future.result() for name, future in futures.items()})
+    finally:
         stderr_path.write_text(stderr_buffer.getvalue(), encoding="utf-8")
+    extreme_state, trend_card, forward_odds_card, concentration_card = (evidence.get(job[0]) for job in jobs)
+    evidence_path = Path(args.evidence_out) if args.evidence_out else reports_dir / f"evidence_{resolved_date}_utf8.json"
+    evidence_path.parent.mkdir(parents=True, exist_ok=True)
+    if args.stderr_out is None:
+        final_path = sibling_stderr_path(evidence_path)
+        if final_path != stderr_path:
+            stderr_path.replace(final_path)
+            stderr_path = final_path
 
     # stock_kline_records is display-layer data for the HTML renderer only
     # (historically ~half the evidence size); it ships as a sibling file so
     # the evidence pack the model reads stays lean.
     kline_payload = evidence.pop("stock_kline_records", None)
-    kline_path = reports_dir / f"kline_{resolved_date}.json"
+    kline_path = evidence_path.parent / f"kline_{resolved_date}.json"
     if kline_payload is not None:
-        kline_path.write_text(json.dumps(kline_payload, ensure_ascii=False), encoding="utf-8")
+        kline_path.write_text(_json_dumps(kline_payload, ensure_ascii=False), encoding="utf-8")
 
     # 风格因子日频曲线（2002 年起、约 600KB）同理只给 HTML 用，不进 evidence：
     # evidence 里只留读数，数字溯源门禁对着读数查。
     style_series_payload = evidence.pop("style_factor_series", None)
-    style_series_path = reports_dir / f"style_factors_{resolved_date}.json"
+    style_series_path = evidence_path.parent / f"style_factors_{resolved_date}.json"
     if style_series_payload is not None:
-        style_series_path.write_text(json.dumps(style_series_payload, ensure_ascii=False), encoding="utf-8")
+        style_series_path.write_text(_json_dumps(style_series_payload, ensure_ascii=False), encoding="utf-8")
 
-    evidence_path.write_text(json.dumps(evidence, ensure_ascii=False), encoding="utf-8")
+    evidence_path.write_text(_json_dumps(evidence, ensure_ascii=False), encoding="utf-8")
 
     context_path = None
-    if args.context_out:
+    report_context = None
+    if args.context_out or not args.no_module_context:
         # Legacy compact context, emitted only on explicit request.
         report_context = market_panel.build_report_context(
             evidence,
@@ -415,15 +427,17 @@ def main(argv: Optional[List[str]] = None) -> int:
             feature_limit=args.feature_context_limit,
             amount_limit=args.amount_context_limit,
         )
+    if args.context_out:
         context_path = Path(args.context_out)
-        context_path.write_text(json.dumps(report_context, ensure_ascii=False, indent=2), encoding="utf-8")
+        context_path.parent.mkdir(parents=True, exist_ok=True)
+        context_path.write_text(_json_dumps(report_context, ensure_ascii=False, indent=2), encoding="utf-8")
 
     module_context_dir = None
     if not args.no_module_context:
         module_context_dir = Path(args.module_context_dir) if args.module_context_dir else reports_dir / f"module_context_{resolved_date}"
-        write_module_contexts(evidence, module_context_dir, trend_card, extreme_state, forward_odds_card, concentration_card)
+        write_module_contexts(evidence, module_context_dir, trend_card, extreme_state, forward_odds_card, concentration_card, report_context)
 
-    print(json.dumps({
+    print(_json_dumps({
         "resolved_trade_date": resolved_date,
         "trend_state": (trend_card or {}).get("state") if (trend_card or {}).get("available") else (trend_card or {}).get("reason"),
         "extreme_state": (

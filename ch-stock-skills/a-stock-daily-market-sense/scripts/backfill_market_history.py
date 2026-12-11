@@ -41,11 +41,12 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import tempfile
 import threading
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -73,7 +74,7 @@ class RateLimiter:
     def acquire(self) -> None:
         while True:
             with self.lock:
-                now = time.time()
+                now = time.monotonic()
                 while self.calls and now - self.calls[0] > 60:
                     self.calls.popleft()
                 if len(self.calls) < self.n:
@@ -111,7 +112,14 @@ def cached_frame(cache_dir: Path, kind: str, day: str, fetch) -> pd.DataFrame:
     path.parent.mkdir(parents=True, exist_ok=True)
     df = call(kind, fetch)
     df = df if df is not None else pd.DataFrame()
-    df.to_parquet(path, index=False)
+    if not df.empty:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+            tmp_path = Path(tmp.name)
+        try:
+            df.to_parquet(tmp_path, index=False)
+            os.replace(tmp_path, path)
+        finally:
+            tmp_path.unlink(missing_ok=True)
     return df
 
 
@@ -154,7 +162,8 @@ def fetch_margin(pro, start: str, end: str) -> pd.DataFrame:
     """按年分段拉两融明细（单次有行数上限），返回原始分交易所数据。"""
     frames = []
     for year in range(int(start[:4]), int(end[:4]) + 1):
-        df = pro.margin(start_date=f"{year}0101", end_date=f"{year}1231", fields=MARGIN_FIELDS)
+        df = call("margin", lambda: pro.margin(start_date=max(start, f"{year}0101"),
+                                                end_date=min(end, f"{year}1231"), fields=MARGIN_FIELDS))
         if df is not None and not df.empty:
             frames.append(df)
         time.sleep(0.3)
@@ -164,6 +173,7 @@ def fetch_margin(pro, start: str, end: str) -> pd.DataFrame:
     out["trade_date"] = out["trade_date"].astype(str)
     for col in ("rzye", "rzmre", "rzche"):
         out[col] = pd.to_numeric(out[col], errors="coerce")
+    out = out.drop_duplicates(["trade_date", "exchange_id"], keep="last")
     return out.loc[(out["trade_date"] >= start) & (out["trade_date"] <= end)]
 
 
@@ -185,26 +195,27 @@ def complete_margin_days(margin: pd.DataFrame) -> set:
         return set()
     counts = margin.groupby("trade_date")["exchange_id"].nunique().sort_index()
     expected = counts.rolling(21, min_periods=1).max()
-    return set(counts.index[counts >= expected])
+    valid = margin[["rzmre", "rzche", "rzye"]].notna().all(axis=1).groupby(margin["trade_date"]).all()
+    return set(counts.index[(counts >= expected) & valid])
 
 
-def daily_net_buy(margin: pd.DataFrame) -> Dict[str, float]:
+def daily_net_buy(margin: pd.DataFrame, keep=None) -> Dict[str, float]:
     """按交易日汇总净买入（元），剔除口径不全的日子（规则见 complete_margin_days）。"""
     if margin.empty:
         return {}
-    keep = complete_margin_days(margin)
+    keep = complete_margin_days(margin) if keep is None else keep
     sub = margin.loc[margin["trade_date"].isin(keep)]
-    grouped = sub.groupby("trade_date").agg(net=("rzmre", "sum"), repay=("rzche", "sum"))
-    return {d: float(r.net - r.repay) for d, r in grouped.iterrows()}
+    grouped = sub.groupby("trade_date")[["rzmre", "rzche"]].sum(min_count=1)
+    return {d: float(r.rzmre - r.rzche) for d, r in grouped.iterrows()}
 
 
-def daily_balance(margin: pd.DataFrame) -> Dict[str, float]:
+def daily_balance(margin: pd.DataFrame, keep=None) -> Dict[str, float]:
     """按交易日汇总融资余额 rzye（元），与 daily_net_buy 同一套口径齐全集合。"""
     if margin.empty:
         return {}
-    keep = complete_margin_days(margin)
+    keep = complete_margin_days(margin) if keep is None else keep
     sub = margin.loc[margin["trade_date"].isin(keep)]
-    grouped = sub.groupby("trade_date")["rzye"].sum()
+    grouped = sub.groupby("trade_date")["rzye"].sum(min_count=1)
     return {d: float(v) for d, v in grouped.items()}
 
 
@@ -212,11 +223,8 @@ def write_stock_margin(margin: pd.DataFrame) -> int:
     """把 margin 明细写进 stock_margin，好让两张卡能按余额做 bp 归一。"""
     if margin.empty:
         return 0
-    written = 0
-    for trade_date, day_df in margin.groupby("trade_date"):
-        market_panel.write_cached_frame("margin", str(trade_date), day_df.reset_index(drop=True))
-        written += 1
-    return written
+    market_panel.write_dataset("margin", "", margin)
+    return margin["trade_date"].nunique()
 
 
 def main() -> int:
@@ -238,8 +246,16 @@ def main() -> int:
     cache_dir = Path(args.cache_dir)
     pro = market_panel.get_pro()
 
-    cal = pro.trade_cal(exchange="SSE", start_date=args.start, end_date=args.end, is_open="1")
-    days = sorted(cal["cal_date"].astype(str).tolist())
+    args.start = market_panel.normalize_date(args.start)
+    args.end = market_panel.normalize_date(args.end)
+    warm_start = (datetime.strptime(args.start, "%Y%m%d") - timedelta(days=35)).strftime("%Y%m%d")
+    cal = pro.trade_cal(exchange="SSE", start_date=warm_start, end_date=args.end, is_open="1")
+    all_days = sorted(set(cal["cal_date"].astype(str))) if cal is not None and not cal.empty else []
+    prev_of = dict(zip(all_days[1:], all_days))
+    days = [d for d in all_days if args.start <= d <= args.end]
+    if not days:
+        print("[cal] 区间内没有交易日")
+        return 0
     print(f"[cal] {len(days)} 个交易日 {days[0]}..{days[-1]}", flush=True)
 
     existing = market_panel.load_market_history_df()
@@ -256,17 +272,17 @@ def main() -> int:
           f"{'（含已有行重算）' if args.recount else ''}；"
           f"全部 {len(days)} 行的融资列都会按 Tushare T-1 重写", flush=True)
 
-    margin = fetch_margin(pro, args.start, args.end)
-    net_by_date = daily_net_buy(margin)
-    balance_by_date = daily_balance(margin)
+    margin = fetch_margin(pro, warm_start, args.end)
+    complete = complete_margin_days(margin)
+    net_by_date = daily_net_buy(margin, complete)
+    balance_by_date = daily_balance(margin, complete)
     print(f"[margin] 取到 {len(net_by_date)} 个交易日的净买入、"
           f"{len(balance_by_date)} 个交易日的融资余额", flush=True)
 
     if args.dry_run:
         sample = [d for d in days if d in existing_dates][:3]
         for d in sample:
-            i = days.index(d)
-            prev = days[i - 1] if i > 0 else None
+            prev = prev_of.get(d)
             print(f"  {d}  margin_net_buy <- margin({prev}) = "
                   f"{net_by_date.get(prev, float('nan')) / 1e8:.1f} 亿；"
                   f"rzye = {balance_by_date.get(prev, float('nan')) / 1e12:.2f} 万亿")
@@ -308,31 +324,18 @@ def main() -> int:
                   f"{' …' if len(unknown_days) > 8 else ''}", flush=True)
 
     # 3) 合并 + 统一融资列
-    frame = existing if not existing.empty else pd.DataFrame()
-    for row in new_rows:
-        frame = market_panel.merge_market_history_row(frame, row, list(row.keys()))
-
-    prev_of = {d: days[i - 1] for i, d in enumerate(days) if i > 0}
-    margin_col, margin_date_col, balance_col, rewritten = [], [], [], 0
-    for value in frame["日期"].tolist():
-        day = market_panel.history_date_to_trade_date(value)
-        prev = prev_of.get(day)
-        net = net_by_date.get(prev) if prev else None
-        balance = balance_by_date.get(prev) if prev else None
-        if net is None:
-            margin_col.append(None)
-            margin_date_col.append(None)
-        else:
-            margin_col.append(round(net, 2))
-            margin_date_col.append(market_panel.format_history_date(prev))
-            rewritten += 1
-        # 余额与净买入同一口径日；净买入缺失的日子余额通常也缺，各自独立判空
-        balance_col.append(round(balance, 2) if balance is not None else None)
-    frame["融资净买入"] = margin_col
-    frame["融资数据日"] = margin_date_col
-    frame["融资余额"] = balance_col
-    print(f"[margin] 重写 {rewritten}/{len(frame)} 行为 T-1 口径（含融资余额列）", flush=True)
-
+    frame = market_panel.merge_market_history_rows(existing, [(r, list(r)) for r in new_rows])
+    if frame.empty:
+        return 0
+    keys = frame["日期"].map(market_panel.history_date_to_trade_date)
+    in_window = keys.isin(days)
+    prior = keys[in_window].map(prev_of)
+    net = prior.map(net_by_date)
+    balance = prior.map(balance_by_date)
+    frame.loc[in_window, "融资净买入"] = net.round(2)
+    frame.loc[in_window, "融资余额"] = balance.round(2)
+    frame.loc[in_window, "融资数据日"] = prior.where(net.notna() | balance.notna()).map(
+        market_panel.format_history_date, na_action="ignore")
     # 4) 可选：回填最近 N 天的全A流通市值（元）。daily_basic 单日一次全量调用，
     #    只取 circ_mv 三列，走同一个分日缓存目录，可断点续跑。
     if args.circ_mv_last > 0:
@@ -364,10 +367,10 @@ def main() -> int:
             for value, prev in zip(frame["日期"].tolist(), existing_circ)
         ]
         frame["流通市值"] = circ_col
-        filled = sum(1 for v in circ_col if v is not None and v == v)
+        filled = sum(1 for v in circ_col if pd.notna(v) and v != "")
         print(f"[circ-mv] 回填后 {filled}/{len(frame)} 行有流通市值（窗口 {len(circ_days)} 天）", flush=True)
 
-    market_panel.write_market_history_df(frame)
+    market_panel.write_market_history_df(frame.loc[in_window], end_date=args.end)
     print(f"[done] market_history 现有 {len(frame)} 行", flush=True)
     return 0
 

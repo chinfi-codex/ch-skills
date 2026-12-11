@@ -544,7 +544,7 @@ class WindowAndSamplingTest(unittest.TestCase):
         for k in (3, 75):
             observed = np.full(k, pool[-1])
             stats = fo.permutation_p(observed, pool, np.random.default_rng(1))
-            self.assertEqual(stats["p_mean"], 1 / (fo.PERM_DRAWS + 1))
+            self.assertEqual(stats["p_mean"], round(1 / (fo.PERM_DRAWS + 1), 6))
             self.assertEqual(stats, fo.permutation_p(observed, pool, np.random.default_rng(1)))
 
 

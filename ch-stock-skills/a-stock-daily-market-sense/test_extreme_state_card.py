@@ -85,11 +85,11 @@ def postgres_replay(dsn):
                     WHERE extract(isodow FROM d) < 6;
                 CREATE TEMP TABLE stock_daily AS
                     SELECT cal_date AS trade_date, i::text AS ts_code,
-                           CASE WHEN cal_date < date '2023-02-13' THEN 100 ELSE 50 END AS close,
+                           CASE WHEN cal_date < date '2023-02-13' THEN 100 ELSE 50 END::numeric AS close,
                            i::numeric * 100000 AS amount
                     FROM stock_trade_cal CROSS JOIN generate_series(1, 101) i;
                 CREATE TEMP TABLE stock_adj_factor AS
-                    SELECT trade_date, ts_code, 2 AS adj_factor FROM stock_daily
+                    SELECT trade_date, ts_code, 2::numeric AS adj_factor FROM stock_daily
                     WHERE trade_date >= date '2023-02-13';
                 CREATE TEMP TABLE market_history AS
                     SELECT cal_date AS date, 60 AS rise, 40 AS fall, 1 AS flat, 2 AS limit_up,
@@ -107,6 +107,11 @@ def postgres_replay(dsn):
             """, (list(set(trend.INDEXES) | {fo.BENCH_PRIMARY, fo.BENCH_REF, "000985.CSI"}),))
         mon, tue, wed = (date(2023, 2, d) for d in (13, 14, 15))
         fri = date(2023, 2, 10)
+        with conn.cursor() as cur:
+            cur.execute("""INSERT INTO stock_daily VALUES (%s, 'bad', 'NaN'::numeric, 'NaN'::numeric);
+                           UPDATE stock_daily SET close = 200 WHERE trade_date = %s AND ts_code = '1';
+                           UPDATE stock_adj_factor SET adj_factor = 'NaN'::numeric
+                           WHERE trade_date = %s AND ts_code = '1'""", (fri, wed, wed))
         balances = trend.fetch_margin_balance(conn, tue, wed)
         assert balances[fri] == 2 and balances[tue] == 3 and mon not in balances and wed not in balances
         assert e.margin_metrics(conn, tue)["trade_date"] == fri
@@ -126,6 +131,8 @@ def postgres_replay(dsn):
                 actual, expected = stored[c], single["metrics"].get(c)
                 assert (pd.isna(actual) and expected is None) or actual == expected, (day, c, actual, expected)
         assert today["metrics"]["median_dd250"] == 0
+        assert today["metrics"]["breadth_ma20"] == round(100 / 101, 2)
+        assert e.compute_day(conn, fri)["metrics"]["universe"] == 101
         with conn.cursor() as cur:
             cur.execute("""INSERT INTO dms_extreme_daily (trade_date) SELECT date '2018-01-01' + i
                            FROM generate_series(0, 610) i""")
@@ -134,14 +141,18 @@ def postgres_replay(dsn):
         assert pd.isna(e.load_history(conn, wed).iloc[-1]["index_close"])
 
         with conn.cursor() as cur:
-            cur.execute("UPDATE stock_index_daily SET close = NULL WHERE trade_date = %s", (mon,))
+            cur.execute("UPDATE stock_index_daily SET close = 'NaN'::numeric WHERE trade_date = %s", (mon,))
             cur.execute("UPDATE market_history SET margin_data_date = %s WHERE date = %s", (fri, tue))
+        benchmark = fo._index_series(conn, [fo.BENCH_PRIMARY], wed)
+        assert pd.Timestamp(mon) not in set(benchmark["trade_date"])
         days, gaps = trend.fetch(conn, wed + timedelta(days=1))
         assert mon in gaps and days[0].d == tue and days[0].margin_bp == 5000
         assert all(v is None for v in days[-1].idx_ma20.values())
         tc.ensure_table(conn)
         frame = tc.compute_day_rows(conn, fri, 3)
         assert frame.iloc[-1]["k_1pct"] == 2 and frame.iloc[-1]["head_amt_1pct"] == 201
+        assert frame.iloc[-1]["universe"] == 101 and frame.iloc[-1]["total_amt"] == 5151
+        assert frame.iloc[-1]["head_amt_5pct"] == 591
         tc.upsert_frame(conn, frame)
         with patch.object(tc, "get_connection", lambda: nullcontext(conn)), \
              patch.object(tc, "BACKEND", object()):
@@ -155,6 +166,11 @@ def postgres_replay(dsn):
             cur.execute("""INSERT INTO dms_concentration_daily (trade_date) SELECT date '2018-01-01' + i
                            FROM generate_series(0, 610) i""")
         assert len(tc.load_history(conn, wed)) == tc.ROLL_WINDOW + tc.RECENT_DAYS
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM dms_concentration_daily WHERE trade_date > DATE '2018-01-01'")
+        with patch.object(tc, "get_connection", lambda: nullcontext(conn)), patch.object(tc, "BACKEND", object()):
+            assert tc.build_block(str(wed))["history_days"] == 1 + tc.MAX_INCREMENTAL_SESSIONS
+            assert tc.build_block(str(wed), backfill=80)["history_days"] == 81
     finally:
         conn.close()
 

@@ -315,7 +315,7 @@ def fetch(conn, boundary_exclusive: date, lookback_cal_days: int = 240) -> Tuple
             """
             SELECT ts_code, trade_date, close, pct_chg
             FROM stock_index_daily
-            WHERE trade_date >= %s AND trade_date < %s AND ts_code = ANY(%s) AND close IS NOT NULL
+            WHERE trade_date >= %s AND trade_date < %s AND ts_code = ANY(%s) AND close IS NOT NULL AND close <> 'NaN'
             ORDER BY trade_date
             """,
             (start, boundary_exclusive, list(INDEXES)),

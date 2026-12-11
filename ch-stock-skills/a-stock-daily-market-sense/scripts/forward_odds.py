@@ -116,7 +116,7 @@ def _index_series(conn, codes: Sequence[str], asof_date: date) -> pd.DataFrame:
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT trade_date, close FROM stock_index_daily "
-                "WHERE ts_code = %s AND trade_date <= %s AND close IS NOT NULL ORDER BY trade_date",
+                "WHERE ts_code = %s AND trade_date <= %s AND close IS NOT NULL AND close <> 'NaN' ORDER BY trade_date",
                 (code, asof_date),
             )
             rows = cur.fetchall()
@@ -307,8 +307,8 @@ def permutation_p(observed: np.ndarray, pool: np.ndarray, rng: np.random.Generat
         sample = pool[indices]
         hits_mean += int((sample.mean(axis=1) >= obs_mean).sum())
         hits_win += int(((sample > 0).mean(axis=1) >= obs_win).sum())
-    return {"p_mean": (hits_mean + 1) / (PERM_DRAWS + 1),
-            "p_win_rate": (hits_win + 1) / (PERM_DRAWS + 1),
+    return {"p_mean": round((hits_mean + 1) / (PERM_DRAWS + 1), 6),
+            "p_win_rate": round((hits_win + 1) / (PERM_DRAWS + 1), 6),
             "draws": PERM_DRAWS}
 
 

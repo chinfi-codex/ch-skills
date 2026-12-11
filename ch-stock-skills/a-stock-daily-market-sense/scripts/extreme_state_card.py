@@ -178,9 +178,9 @@ def stock_aggregates(conn, asof: date, window: List[date]) -> Dict[str, Any]:
                    MAX(close)                                               AS high250,
                    COUNT(*)                                                 AS n250,
                    MAX(close) FILTER (WHERE trade_date = %(end)s)           AS last_close
-            FROM (SELECT d.ts_code, d.trade_date, d.close * COALESCE(a.adj_factor, 1.0) AS close
+            FROM (SELECT d.ts_code, d.trade_date, d.close * COALESCE(NULLIF(a.adj_factor, 'NaN'), 1.0) AS close
                   FROM stock_daily d LEFT JOIN stock_adj_factor a USING (ts_code, trade_date)
-                  WHERE d.trade_date BETWEEN %(start)s AND %(end)s AND d.close IS NOT NULL) prices
+                  WHERE d.trade_date BETWEEN %(start)s AND %(end)s AND d.close IS NOT NULL AND d.close <> 'NaN') prices
             GROUP BY ts_code
             """,
             {"d20": d20, "d60": d60 or d_start, "start": d_start, "end": d_end},
@@ -317,7 +317,7 @@ def index_metrics(conn, asof: date) -> Dict[str, Any]:
             with conn.cursor() as cur:
                 cur.execute(
                     "SELECT trade_date, close FROM stock_index_daily "
-                    "WHERE ts_code = %s AND trade_date <= %s AND close IS NOT NULL "
+                    "WHERE ts_code = %s AND trade_date <= %s AND close IS NOT NULL AND close <> 'NaN' "
                     "ORDER BY trade_date DESC LIMIT %s",
                     (code, asof, HIGH_WINDOW),
                 )
@@ -601,9 +601,9 @@ def _backfill(conn, asof, count):
     with conn.cursor(name="extreme_adjusted_prices") as cur:
         cur.itersize = 8
         cur.execute("""SELECT d.trade_date, ARRAY_AGG(d.ts_code ORDER BY d.ts_code),
-                              ARRAY_AGG((d.close * COALESCE(a.adj_factor, 1.0))::float8 ORDER BY d.ts_code)
+                              ARRAY_AGG((d.close * COALESCE(NULLIF(a.adj_factor, 'NaN'), 1.0))::float8 ORDER BY d.ts_code)
                        FROM stock_daily d LEFT JOIN stock_adj_factor a USING (ts_code, trade_date)
-                       WHERE d.trade_date BETWEEN %s AND %s AND d.close IS NOT NULL
+                       WHERE d.trade_date BETWEEN %s AND %s AND d.close IS NOT NULL AND d.close <> 'NaN'
                        GROUP BY d.trade_date""", (days[0], days[-1]))
         prices = pd.DataFrame.from_dict(
             {d: pd.Series(closes, index=codes) for d, codes, closes in cur}, orient="index"
@@ -616,10 +616,10 @@ def _backfill(conn, asof, count):
         cur.execute("""SELECT code, trade_date, close FROM unnest(%s::text[]) code
                        CROSS JOIN LATERAL (
                            (SELECT trade_date, close FROM stock_index_daily WHERE ts_code = code
-                            AND trade_date < %s AND close IS NOT NULL ORDER BY trade_date DESC LIMIT %s)
+                            AND trade_date < %s AND close IS NOT NULL AND close <> 'NaN' ORDER BY trade_date DESC LIMIT %s)
                            UNION ALL
                            SELECT trade_date, close FROM stock_index_daily WHERE ts_code = code
-                           AND trade_date BETWEEN %s AND %s AND close IS NOT NULL
+                           AND trade_date BETWEEN %s AND %s AND close IS NOT NULL AND close <> 'NaN'
                        ) observations""", (codes, target_start, HIGH_WINDOW, target_start, days[-1]))
         indexes = {}
         for code, d, close in cur.fetchall():

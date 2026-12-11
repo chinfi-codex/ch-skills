@@ -133,7 +133,8 @@ def daily_concentration(conn, days: List[date]) -> pd.DataFrame:
                 SELECT trade_date, amount,
                        ROW_NUMBER() OVER (PARTITION BY trade_date ORDER BY amount DESC) AS rn,
                        COUNT(*) OVER (PARTITION BY trade_date) AS universe
-                FROM stock_daily WHERE trade_date = ANY(%s) AND amount > 0
+                FROM stock_daily WHERE trade_date = ANY(%s)
+                  AND amount IS NOT NULL AND amount <> 'NaN' AND amount > 0
             )
             SELECT trade_date, universe, SUM(amount),
                    SUM(amount) FILTER (WHERE rn <= CEIL(universe * 0.01 - 1e-9)),
@@ -300,6 +301,7 @@ STATE_LABELS = {
 }
 
 # HTML 轨迹图回看窗口：与极值卡 / 状态卡时间轴同宽（100 个交易日）
+MAX_INCREMENTAL_SESSIONS = 60
 RECENT_DAYS = 100
 
 
@@ -425,7 +427,7 @@ def build_block(asof: Optional[str] = None, backfill: int = 0) -> Dict[str, Any]
                     cur.execute("SELECT MAX(trade_date) FROM dms_concentration_daily WHERE trade_date <= %s",
                                 (asof_date,))
                     max_stored = cur.fetchone()[0]
-                limit = (asof_date - max_stored).days + 1 if max_stored else 1
+                limit = min(MAX_INCREMENTAL_SESSIONS, (asof_date - max_stored).days + 1) if max_stored else 1
                 days = [d for d in trading_days(conn, asof_date, limit)
                         if max_stored is None or d > max_stored]
                 if days:

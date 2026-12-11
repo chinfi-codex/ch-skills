@@ -61,11 +61,24 @@ def inline_markdown(text: str) -> str:
         return f"@@CODE{len(code_values) - 1}@@"
 
     escaped = re.sub(r"`([^`]+)`", keep_code, escaped)
-    escaped = re.sub(r"==([^=\n]+)==", r"<mark>\1</mark>", escaped)
+    hrefs: List[str] = []
+
+    def link(match: re.Match[str]) -> str:
+        label, href = match.groups()
+        target = html.unescape(href)
+        if not target.lower().startswith(("http://", "https://", "mailto:", "#", "/")):
+            return label
+        hrefs.append(href)
+        return f'<a href="@@HREF{len(hrefs) - 1}@@">{label}</a>'
+
+    escaped = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", link, escaped)
+    escaped = re.sub(r"==((?:(?!==)[^\n])+)==", r"<mark>\1</mark>", escaped)
     escaped = re.sub(r"~~([^~\n]+)~~", r"<del>\1</del>", escaped)
     escaped = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", escaped)
+    escaped = re.sub(r"(?<!\w)__([^_\n]+)__(?!\w)", r"<strong>\1</strong>", escaped)
     escaped = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<em>\1</em>", escaped)
-    escaped = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r'<a href="\2">\1</a>', escaped)
+    for idx, href in enumerate(hrefs):
+        escaped = escaped.replace(f' href="@@HREF{idx}@@"', f' href="{href}"')
     for idx, value in enumerate(code_values):
         escaped = escaped.replace(f"@@CODE{idx}@@", value)
     return escaped
@@ -303,7 +316,7 @@ def render_markdown(markdown_text: str) -> str:
         # following line until another line happens to end in ``==``.
         # Keep the legacy bare ``==深度调研发现==`` opener working because old
         # analyzer reports use it to introduce a short finding block.
-        has_inline_pair = re.match(r"^==[^=\n]+==", stripped) is not None
+        has_inline_pair = re.match(r"^==(?:(?!==)[^\n])+==", stripped) is not None
         if has_inline_pair and stripped != "==深度调研发现==":
             paragraph.append(stripped)
             idx += 1
@@ -328,6 +341,8 @@ def render_markdown(markdown_text: str) -> str:
                         break
             else:
                 while not callout_parts[-1].endswith("==") and idx + 1 < len(lines):
+                    if lines[idx + 1].lstrip().startswith("#"):
+                        break
                     idx += 1
                     callout_parts.append(lines[idx].strip())
             out.append(render_callout(callout_parts))

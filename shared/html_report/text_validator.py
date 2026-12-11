@@ -45,6 +45,10 @@ def markdown_fragments(markdown_text: str) -> Iterable[str]:
         if line.startswith("```"):
             in_code = not in_code
             continue
+        if in_code:
+            if line:
+                yield normalize_text(line)
+            continue
         if not line or is_table_separator(line):
             continue
         if line.startswith("|"):
@@ -67,8 +71,9 @@ def clean_markdown_text(text: str) -> str:
     # Ordered markers mirror markdown_engine._list_item: the engine renders them as
     # <ol><li>, so the digits live in CSS counters and never reach the visible text.
     cleaned = re.sub(r"^\d{1,3}[.)]\s+", "", cleaned)
-    cleaned = re.sub(r"==([^=\n]+)==", r"\1", cleaned)  # inline highlight → <mark> (before strip, so paired == survive)
+    cleaned = re.sub(r"==((?:(?!==)[^\n])+)==", r"\1", cleaned)  # inline highlight → <mark> (before strip, so paired == survive)
     cleaned = re.sub(r"~~([^~\n]+)~~", r"\1", cleaned)  # strikethrough → <del>, markers do not reach visible text
+    cleaned = re.sub(r"(?<!\w)__([^_\n]+)__(?!\w)", r"\1", cleaned)
     cleaned = cleaned.strip("= ")
     cleaned = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", cleaned)
     cleaned = cleaned.replace("**", "").replace("*", "").replace("`", "")

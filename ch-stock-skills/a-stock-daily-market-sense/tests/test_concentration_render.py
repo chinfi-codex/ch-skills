@@ -61,7 +61,8 @@ class ConcentrationRenderTest(unittest.TestCase):
     def setUpClass(cls):
         from playwright.sync_api import sync_playwright
         cls.pw = sync_playwright().start()
-        cls.browser = cls.pw.chromium.launch()
+        from html_report.render_check import _browser_launch_options
+        cls.browser = cls.pw.chromium.launch(**_browser_launch_options())
         cls.tmp = tempfile.TemporaryDirectory()
 
     @classmethod

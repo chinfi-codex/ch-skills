@@ -37,7 +37,26 @@ window.CK = (function () {
     signedPct: (v) => (Number.isFinite(v) ? `${v > 0 ? "+" : ""}${v.toFixed(2)}%` : "—"),
   };
 
+  function esc(value) {
+    return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function plotHover(svg, card, tooltip, x, y, width, height, count, show) {
+    const hit = svgEl("rect", {x, y, width, height, fill: "transparent", style: "cursor:pointer"});
+    hit.addEventListener("mousemove", event => {
+      const rect = hit.getBoundingClientRect();
+      if (!rect.width || !count) return;
+      const index = Math.round((event.clientX - rect.left) / rect.width * (count - 1));
+      show(Math.max(0, Math.min(count - 1, index)));
+      tooltip.style.opacity = "1";
+      moveTip(tooltip, card, event);
+    });
+    hit.addEventListener("mouseleave", () => { tooltip.style.opacity = "0"; });
+    svg.appendChild(hit);
+  }
+
   function num(value) {
+    if (value == null || typeof value === "boolean" || (typeof value === "string" && !value.trim())) return null;
     const n = Number(value);
     return Number.isFinite(n) ? n : null;
   }
@@ -233,6 +252,8 @@ window.CK = (function () {
     svgText,
     fmt,
     num,
+    esc,
+    plotHover,
     signedClass,
     tooltip,
     moveTip,

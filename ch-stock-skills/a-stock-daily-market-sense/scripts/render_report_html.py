@@ -12,6 +12,7 @@ payloads, the pill vocabulary and the JS that draws those charts.
 from __future__ import annotations
 
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -65,9 +66,6 @@ SWING_SEC_ALIAS_JS = """
 (function () {
   if (!window.__sec) return;
   const ALIAS = {
-    index_trend: "temp_macro",
-    sentiment_trend: "temp_macro",
-    market_style: "temp_macro",
     m3_mainline: "industry_mainline",
     /* 主线内关注个股表(并集清单)是 2.x 的进攻端核心清单，K 线挂给它。 */
     m3_leaders: "mainline_screening",
@@ -127,10 +125,10 @@ DMS_CONTRACT = SectionContract(
                     degraded_patterns=[r"暂无命中"],
                     source="references/template/section5.md:5"),
         SectionSpec("m5_monthly_base", [r"^(?:全市场)?月线平台突破明细$"], level=3,
-                    degraded_patterns=[r"暂无命中", r"(?:月线|Tushare).*(?:不可用|失败).+"],
+                    degraded_patterns=[r"暂无命中", r"(?:月线|Tushare)[^。；\n]{0,20}(?:不可用|失败)"],
                     source="references/template/section5.md:13"),
         SectionSpec("m5_early_limit", [r"^10:30 前涨停明细$"], level=3,
-                    degraded_patterns=[r"暂无命中", r"JRJ.*(?:不可用|error|错误)"],
+                    degraded_patterns=[r"暂无命中", r"JRJ[^。；\n]{0,20}(?:不可用|error|错误)"],
                     source="references/template/section5.md:21"),
         SectionSpec("m5_discount_relaunch", [r"^折扣启动明细$"], level=3,
                     degraded_patterns=[r"暂无命中"],
@@ -170,29 +168,28 @@ def market_data_for_report(payload: dict, trade_date: Optional[str], source_path
     the renderer filters future rows.  For dated daily reports, the requested
     date itself is mandatory; otherwise a stale JSON must fail closed.
     """
-    if not trade_date:
-        return payload
     records = payload.get("records") or []
     eligible = [
         row for row in records
         if isinstance(row, dict)
         and str(row.get("trade_date") or "")
-        and str(row.get("trade_date")) <= trade_date
+        and (not trade_date or str(row.get("trade_date")) <= trade_date)
     ]
     eligible_dates = {str(row.get("trade_date")) for row in eligible}
     source_window_end = str((payload.get("metadata") or {}).get("window_end") or "")
-    if trade_date not in eligible_dates:
+    if trade_date and trade_date not in eligible_dates:
         raise RuntimeError(
             "market chart data freshness gate failed: "
             f"required trade_date={trade_date}, window_end={source_window_end or 'missing'}, "
             f"path={source_path}"
         )
-    scoped = dict(payload)
+    scoped = {}
     scoped_metadata = dict(payload.get("metadata") or {})
-    scoped_metadata["report_trade_date"] = trade_date
-    scoped_metadata["window_end"] = trade_date
+    if trade_date:
+        scoped_metadata["report_trade_date"] = trade_date
+        scoped_metadata["window_end"] = trade_date
     scoped["metadata"] = scoped_metadata
-    scoped["records"] = eligible
+    scoped["records"] = sorted(eligible, key=lambda row: str(row["trade_date"]))[-90:]
     scoped_quality = dict(payload.get("quality") or {})
     scoped_quality["records_available"] = len(eligible)
     scoped_quality["has_120_records"] = len(eligible) >= 120
@@ -232,6 +229,18 @@ def load_stock_klines(evidence: dict, kline_path: Optional[Path]) -> dict:
     return inline if isinstance(inline, dict) else {}
 
 
+def _recent_bars(rows, limit, omit):
+    dated = sorted(
+        (row for row in rows if isinstance(row, dict)),
+        key=lambda row: str(row.get("trade_date") or row.get("date") or ""),
+    )
+    return [{k: v for k, v in row.items() if k not in omit} for row in dated[-limit:]]
+
+
+def _finite_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
 def extract_index_kline_payload(evidence: dict, source_path: Optional[Path]) -> Dict[str, Any]:
     indices = ((evidence.get("market_trend") or {}).get("indices") or {})
     payload: Dict[str, Any] = {
@@ -245,7 +254,7 @@ def extract_index_kline_payload(evidence: dict, source_path: Optional[Path]) -> 
         item = indices.get(key) or {}
         records = item.get("kline_records") if isinstance(item, dict) else []
         if isinstance(records, list):
-            records = records[-INDEX_KLINE_DISPLAY_DAYS:]
+            records = _recent_bars(records, INDEX_KLINE_DISPLAY_DAYS, {"vol"})
         else:
             records = []
         payload["indices"][key] = {
@@ -273,7 +282,7 @@ def extract_chinext_pe_payload(evidence: dict) -> Optional[Dict[str, Any]]:
         return None
     records = [
         row for row in (block.get("records") or [])
-        if isinstance(row, dict) and row.get("trade_date") and isinstance(row.get("pe_ttm"), (int, float))
+        if isinstance(row, dict) and row.get("trade_date") and _finite_number(row.get("pe_ttm"))
     ]
     if not records:
         return None
@@ -297,7 +306,8 @@ def extract_chinext_pe_payload(evidence: dict) -> Optional[Dict[str, Any]]:
     }
 
 
-def extract_stock_kline_payload(raw: dict, source_path: Optional[Path], missing: bool = False) -> Dict[str, Any]:
+def extract_stock_kline_payload(raw: dict, source_path: Optional[Path], missing: bool = False,
+                                table_text: Optional[str] = None) -> Dict[str, Any]:
     raw = raw or {}
     by_ts_code = raw.get("by_ts_code") if isinstance(raw, dict) else {}
     name_to_ts_code = raw.get("name_to_ts_code") if isinstance(raw, dict) else {}
@@ -313,12 +323,34 @@ def extract_stock_kline_payload(raw: dict, source_path: Optional[Path], missing:
     }
     if not isinstance(by_ts_code, dict):
         return payload
+    cells = set()
+    codes = set()
+    if table_text is not None:
+        codes.update(re.findall(r"\d{6}\.(?:SH|SZ|BJ)", table_text.upper()))
+        for line in table_text.splitlines():
+            for cell in line.split("|"):
+                label = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", cell)
+                cleaned = re.sub(r"\s+", "", label).strip("*_`")
+                cells.add(cleaned)
+                cells.add(re.sub(r"[（(][^）)]*[）)]", "", cleaned))
+        cells.discard("")
+
+    def select_names(mapping):
+        if table_text is None:
+            return mapping
+        return {compact: code for name, code in mapping.items()
+                if (compact := "".join(name.split())) in cells or code in codes}
+
+    payload["name_to_ts_code"] = select_names(payload["name_to_ts_code"])
+    selected = codes | set(payload["name_to_ts_code"].values())
     for ts_code, item in by_ts_code.items():
         if not isinstance(item, dict):
             continue
+        if table_text is not None and ts_code not in selected and "".join((item.get("name") or "").split()) not in cells:
+            continue
         records = item.get("records")
         if isinstance(records, list):
-            records = records[-INDEX_KLINE_DISPLAY_DAYS:]
+            records = _recent_bars(records, INDEX_KLINE_DISPLAY_DAYS, {"vol"})
         else:
             records = []
         payload["by_ts_code"][str(ts_code)] = {
@@ -341,12 +373,16 @@ def extract_stock_kline_payload(raw: dict, source_path: Optional[Path], missing:
             "by_ts_code": {},
             "name_to_ts_code": m_name if isinstance(m_name, dict) else {},
         }
+        monthly_payload["name_to_ts_code"] = select_names(monthly_payload["name_to_ts_code"])
+        selected = codes | set(monthly_payload["name_to_ts_code"].values())
         if isinstance(m_by, dict):
             for ts_code, item in m_by.items():
                 if not isinstance(item, dict):
                     continue
+                if table_text is not None and ts_code not in selected and "".join((item.get("name") or "").split()) not in cells:
+                    continue
                 records = item.get("records")
-                records = records[-MONTHLY_KLINE_DISPLAY_MONTHS:] if isinstance(records, list) else []
+                records = _recent_bars(records, MONTHLY_KLINE_DISPLAY_MONTHS, {"pct_chg", "amount"}) if isinstance(records, list) else []
                 monthly_payload["by_ts_code"][str(ts_code)] = {
                     "available": bool(records),
                     "name": item.get("name"),
@@ -390,9 +426,9 @@ def extract_state_timeline_payload(evidence: dict) -> Optional[Dict[str, Any]]:
     ] if forward.get("available") else []
     if not states and not scores and not pulse:
         return None
-    states = states[-CARD_TIMELINE_DISPLAY_DAYS:]
-    scores = scores[-CARD_TIMELINE_DISPLAY_DAYS:]
-    pulse = pulse[-CARD_TIMELINE_DISPLAY_DAYS:]
+    states = sorted(states, key=lambda row: row["date"])[-CARD_TIMELINE_DISPLAY_DAYS:]
+    scores = sorted(scores, key=lambda row: row["date"])[-CARD_TIMELINE_DISPLAY_DAYS:]
+    pulse = sorted(pulse, key=lambda row: row["date"])[-CARD_TIMELINE_DISPLAY_DAYS:]
     return {
         "states": states,
         "scores": scores,
@@ -401,7 +437,7 @@ def extract_state_timeline_payload(evidence: dict) -> Optional[Dict[str, Any]]:
         "washout_max": (extreme.get("washout") or {}).get("max_score", 6),
         "top_max": (extreme.get("top") or {}).get("max_score", 5),
         "pulse_max": forward.get("max_legs", 4),
-        "data_through": (trend.get("data_through") or extreme.get("data_through")
+        "data_through": ((trend.get("data_through") if trend.get("available") else None) or extreme.get("data_through")
                          or forward.get("data_through")),
     }
 
@@ -426,7 +462,7 @@ def extract_concentration_payload(evidence: dict) -> Optional[Dict[str, Any]]:
     ]
     if not recent:
         return None
-    recent = recent[-CARD_TIMELINE_DISPLAY_DAYS:]
+    recent = sorted(recent, key=lambda row: row["date"])[-CARD_TIMELINE_DISPLAY_DAYS:]
     return {
         "recent": recent,
         "display_days": CARD_TIMELINE_DISPLAY_DAYS,
@@ -442,11 +478,8 @@ def _clean_style_series_records(records: Any, display_days: int) -> List[Dict[st
         if not isinstance(row, dict):
             continue
         trade_date = str(row.get("trade_date") or "").strip()
-        try:
-            close = float(row.get("close"))
-        except (TypeError, ValueError):
-            continue
-        if trade_date and close == close:
+        close = row.get("close")
+        if trade_date and _finite_number(close):
             cleaned.append({"trade_date": trade_date, "close": round(close, 2)})
     return sorted(cleaned, key=lambda item: item["trade_date"])[-display_days:]
 
@@ -481,7 +514,7 @@ def extract_style_series_payload(evidence: dict, display_days: int = 60) -> Opti
 
 
 STYLE_FACTOR_TABLE_MARKER = "风格因子"
-_STYLE_FACTOR_TABLE_RE = re.compile(r"^\|\s*风格因子\s*\|", re.M)
+_STYLE_FACTOR_TABLE_RE = re.compile(r"^[ \t]*\|\s*(?:\*\*|__)?风格因子(?:\*\*|__)?\s*\|", re.M)
 
 
 def default_style_factor_path(input_path: Path) -> Optional[Path]:
@@ -546,6 +579,17 @@ def extract_style_factor_payload(
                                  "crosscheck", "error")}
         for e in block.get("qa") or []
     ]
+    keys = ("size", "growth", "small_tail", "dividend")
+    views = {k: v for k, v in (series.get("views") or {}).items() if k in ("60d", "1y", "3y")}
+    starts = [stat["from"] for key, stat in views.get("3y", {}).items() if key in keys and stat.get("from")]
+    start = min(starts, default="")
+    dates = series.get("dates") or []
+    indices = [i for i, date in enumerate(dates) if date >= start]
+    factors = {}
+    for key, factor in (series.get("factors") or {}).items():
+        if key in keys:
+            levels = factor.get("level") or []
+            factors[key] = {"level": [levels[i] if i < len(levels) else None for i in indices]}
     return {
         "target_sec": target_sec,
         "as_of": block.get("as_of"),
@@ -554,18 +598,15 @@ def extract_style_factor_payload(
         "boundaries": block.get("boundaries") or [],
         "order": block.get("order") or [],
         "metrics": block.get("metrics") or {},
-        "robustness": (block.get("robustness_checks") or {}).get("size_csi1000_over_csi300") or {},
         "sensitivity": block.get("sensitivity_total_return") or [],
         "tr_note": block.get("total_return_note"),
         "tr_status": block.get("total_return_status") or {},
         "cells": block.get("style_cells") or [],
         "corr": block.get("factor_correlations") or {},
-        "window_dates": block.get("window_dates") or {},
         "qa": qa,
-        "dates": series.get("dates") or [],
-        "factors": series.get("factors") or {},
-        "views": series.get("views") or {},
-        "view_defs": series.get("view_defs") or [],
+        "dates": [dates[i] for i in indices],
+        "factors": factors,
+        "views": views,
     }
 
 
@@ -673,19 +714,15 @@ TREND_STATE_CARD_JS = r"""(function () {
           break;
         }
       }
-      if (uls.length) { insertAfter = uls[0]; break; }
-      /* legacy：UL 紧跟节标题，连续的都收进卡里 */
-      let cur = h.nextElementSibling;
-      while (cur && !/^H[1-6]$/.test(cur.tagName)) {
-        const next = cur.nextElementSibling;
-        if (cur.tagName === "UL") { uls.push(cur); cur = next; continue; }
+      if (uls.length) {
+        insertAfter = uls[0];
+        let next = insertAfter.nextElementSibling;
+        while (next && next.tagName === "UL") {
+          uls.push(next);
+          next = next.nextElementSibling;
+        }
         break;
       }
-      if (uls.length && /^\s*趋势状态[：:]/.test(uls[0].textContent)) {
-        insertAfter = h;
-        break;
-      }
-      uls = [];
     }
   }
   if (!sec || !insertAfter) {
@@ -700,23 +737,23 @@ TREND_STATE_CARD_JS = r"""(function () {
   insertAfter.after(card);
   uls.forEach(ul => card.appendChild(ul));
 
-  const text = card.textContent;
-  const m = /趋势状态[：:]\s*(深度退潮|退潮|冰点|谨慎|标准|进攻)/.exec(text);
+  const items = Array.from(card.querySelectorAll("li"));
+  const trendLi = items.find(li => /^\s*趋势状态[：:]/.test(li.textContent));
+  const m = trendLi && /^\s*趋势状态[：:]\s*(深度退潮|退潮|冰点|谨慎|标准|进攻)(\s*·\s*(?:企稳|修复中|恶化中))?(?:\s*[（(]第\s*(\d+)\s*日[）)])?/.exec(trendLi.textContent);
   if (m) {
     const cls = { "进攻": "s-pos", "标准": "s-std", "谨慎": "s-warn", "退潮": "s-neg", "深度退潮": "s-neg", "冰点": "s-ice" }[m[1]];
     const badge = document.createElement("span");
     badge.className = "tsc-state " + cls;
-    const dm = /（第\s*(\d+)\s*日）/.exec(text);
-    badge.textContent = m[1] + (dm ? "（第 " + dm[1] + " 日）" : "");
+    badge.textContent = m[1] + (m[2] || "") + (m[3] ? "（第 " + m[3] + " 日）" : "");
     head.appendChild(badge);
-    const li = card.querySelector("li");
-    if (li && /^\s*趋势状态[：:]/.test(li.textContent)) li.remove();
+    if (trendLi.textContent.trim() === m[0].trim()) trendLi.remove();
   }
   /* 极值轴单独起一个胶囊：它和趋势档是两根正交的轴，并排放才不会被读成
      "趋势档的补充说明"。行文里那条 li 同样收进卡头，避免重复。
      legacy 写「极值轴：出清 0/6 ｜ 顶部 0/5」，2.x 写「极值状态：底部出清分 0/6、
      顶部拥挤分 1/5」，两种都认；分母取行文里带的实际 max。 */
-  const ex = /极值(?:轴|状态)[：:][\s\S]*?出清(?:分)?[^0-9]*(\d+)\s*\/\s*(\d+)[^0-9]*?顶部(?:拥挤分)?[^0-9]*(\d+)\s*\/\s*(\d+)/.exec(text);
+  const extremeLi = items.find(li => /^\s*极值(?:轴|状态)[：:]/.test(li.textContent));
+  const ex = extremeLi && /极值(?:轴|状态)[：:][\s\S]*?出清(?:分)?[^0-9]*(\d+)\s*\/\s*(\d+)[^\n]*?顶部(?:拥挤分)?[^0-9]*(\d+)\s*\/\s*(\d+)/.exec(extremeLi.textContent);
   if (ex) {
     const wash = Number(ex[1]), washMaxTxt = Number(ex[2]) || 6;
     const top = Number(ex[3]), topMaxTxt = Number(ex[4]) || 5;
@@ -724,9 +761,7 @@ TREND_STATE_CARD_JS = r"""(function () {
     pill.className = "tsc-extreme" + (wash >= 2 ? " x-wash" : (top >= 2 ? " x-top" : ""));
     pill.textContent = "出清 " + wash + "/" + washMaxTxt + " ｜ 顶部 " + top + "/" + topMaxTxt;
     head.appendChild(pill);
-    Array.from(card.querySelectorAll("li")).forEach(li => {
-      if (/^\s*极值(?:轴|状态)[：:]/.test(li.textContent)) li.remove();
-    });
+    if (extremeLi.textContent.trim() === ex[0].trim()) extremeLi.remove();
   }
   if (!head.childElementCount) head.remove();
 })();"""
@@ -783,7 +818,7 @@ const padL = 52, padR = 18, padT = 16, padB = 24;
 const cellW = Math.max(18, Math.min(38, Math.floor((700 - padL - padR) / Math.max(n, 1))));
 const W = padL + padR + cellW * n;
 const ribbonH = 26, gap = 10, barH = 26;
-const rows = [{ key: "ribbon", h: ribbonH }];
+const rows = states.length ? [{ key: "ribbon", h: ribbonH }] : [];
 if (scores.length) rows.push({ key: "washout", h: barH }, { key: "top", h: barH });
 if (pulse.length) rows.push({ key: "pulse", h: barH });
 const H = padT + padB + rows.reduce((a, r) => a + r.h, 0) + gap * (rows.length - 1);
@@ -829,38 +864,40 @@ gateDates.forEach(d => {
 
 let y = padT;
 // —— 档位色带：同一档位连续的几天并成一段，段上写档位名
-svg.appendChild(label(4, y + ribbonH / 2 + 4, "趋势档", { size: "11", opacity: "0.85" }));
-let i = 0;
-while (i < n) {
-  const cur = (stateBy[dates[i]] || {}).state || "";
-  let j = i;
-  while (j + 1 < n && ((stateBy[dates[j + 1]] || {}).state || "") === cur) j++;
-  const x = padL + i * cellW;
-  const w = (j - i + 1) * cellW;
-  const rect = document.createElementNS(NS, "rect");
-  rect.setAttribute("x", String(x + 0.5));
-  rect.setAttribute("y", String(y));
-  rect.setAttribute("width", String(Math.max(w - 1, 1)));
-  rect.setAttribute("height", String(ribbonH));
-  rect.setAttribute("rx", "3");
-  rect.setAttribute("fill", cur ? (STATE_COLOR[cur] || "#8a8a8a") : "rgba(127,127,127,.18)");
-  rect.setAttribute("fill-opacity", cur ? "0.85" : "1");
-  const title = document.createElementNS(NS, "title");
-  const phase = (stateBy[dates[i]] || {}).phase || "";
-  title.textContent = dates[i] + (j > i ? " ~ " + dates[j] : "") + "　" + (cur || "无数据") + (phase ? "·" + phase : "");
-  rect.appendChild(title);
-  svg.appendChild(rect);
-  if (cur) {
-    const short = { "深度退潮": "深退", "标准": "标准", "进攻": "进攻" }[cur] || cur;
-    const text = w >= cur.length * 12 + 8 ? cur : (w >= short.length * 10 + 6 ? short : "");
-    if (text) {
-      svg.appendChild(label(x + w / 2, y + ribbonH / 2 + 4, text,
-        { anchor: "middle", fill: "#fff", opacity: "0.95", weight: "600", size: text === cur ? "11" : "9" }));
+if (states.length) {
+  svg.appendChild(label(4, y + ribbonH / 2 + 4, "趋势档", { size: "11", opacity: "0.85" }));
+  let i = 0;
+  while (i < n) {
+    const cur = (stateBy[dates[i]] || {}).state || "";
+    let j = i;
+    while (j + 1 < n && ((stateBy[dates[j + 1]] || {}).state || "") === cur) j++;
+    const x = padL + i * cellW;
+    const w = (j - i + 1) * cellW;
+    const rect = document.createElementNS(NS, "rect");
+    rect.setAttribute("x", String(x + 0.5));
+    rect.setAttribute("y", String(y));
+    rect.setAttribute("width", String(Math.max(w - 1, 1)));
+    rect.setAttribute("height", String(ribbonH));
+    rect.setAttribute("rx", "3");
+    rect.setAttribute("fill", cur ? (STATE_COLOR[cur] || "#8a8a8a") : "rgba(127,127,127,.18)");
+    rect.setAttribute("fill-opacity", cur ? "0.85" : "1");
+    const title = document.createElementNS(NS, "title");
+    const phase = (stateBy[dates[i]] || {}).phase || "";
+    title.textContent = dates[i] + (j > i ? " ~ " + dates[j] : "") + "　" + (cur || "无数据") + (phase ? "·" + phase : "");
+    rect.appendChild(title);
+    svg.appendChild(rect);
+    if (cur) {
+      const short = { "深度退潮": "深退", "标准": "标准", "进攻": "进攻" }[cur] || cur;
+      const text = w >= cur.length * 12 + 8 ? cur : (w >= short.length * 10 + 6 ? short : "");
+      if (text) {
+        svg.appendChild(label(x + w / 2, y + ribbonH / 2 + 4, text,
+          { anchor: "middle", fill: "#fff", opacity: "0.95", weight: "600", size: text === cur ? "11" : "9" }));
+      }
     }
+    i = j + 1;
   }
-  i = j + 1;
+  y += ribbonH + gap;
 }
-y += ribbonH + gap;
 
 // —— 极值分：0~max 的小柱，出清分向上、顶部分向上但换色，阈值线画在 2 分处
 function bars(key, max, color, name, threshold) {
@@ -879,7 +916,7 @@ function bars(key, max, color, name, threshold) {
     const h = (v / max) * barH;
     const rect = document.createElementNS(NS, "rect");
     rect.setAttribute("x", String(padL + k * cellW + 2));
-    rect.setAttribute("y", String(y + barH - h));
+    rect.setAttribute("y", String(y + barH - Math.max(1, h)));
     rect.setAttribute("width", String(Math.max(cellW - 4, 2)));
     rect.setAttribute("height", String(Math.max(h, v > 0 ? 2 : 1)));
     rect.setAttribute("rx", "1.5");
@@ -914,7 +951,7 @@ if (pulse.length) {
     const h = full ? barH : Math.max(4, Math.round(barH * 0.22));
     const rect = document.createElementNS(NS, "rect");
     rect.setAttribute("x", String(padL + k * cellW + 2));
-    rect.setAttribute("y", String(y + barH - h));
+    rect.setAttribute("y", String(y + barH - Math.max(1, h)));
     rect.setAttribute("width", String(Math.max(cellW - 4, 2)));
     rect.setAttribute("height", String(Math.max(h, p.legs > 0 ? 2 : 1)));
     rect.setAttribute("rx", "1.5");
@@ -952,7 +989,7 @@ wrap.appendChild(cap);
 wrap.appendChild(svg);
 const legend = document.createElement("div");
 legend.className = "stl-legend";
-STATE_ORDER.forEach(s => {
+(states.length ? STATE_ORDER : []).forEach(s => {
   const span = document.createElement("span");
   const dot = document.createElement("i");
   dot.style.background = STATE_COLOR[s];
@@ -1262,9 +1299,15 @@ function insertIndexKlines() {
   });
 }
 
+function stockTableWrap(key) {
+  const wraps = SEC.blocks(key).flatMap(block => block.matches(".table-wrap")
+    ? [block] : Array.from(block.querySelectorAll(".table-wrap")));
+  return wraps.find(wrap => readStockTable(wrap).hasStockColumn) || wraps[0];
+}
+
 function insertStockTableKlines() {
   stockSectionConfigs.forEach(config => {
-    const tableWrap = SEC.find(config.sec, ".table-wrap");
+    const tableWrap = stockTableWrap(config.sec);
     if (tableWrap && tableWrap.dataset.stockKlinesInserted === "1") return;
     const table = readStockTable(tableWrap);
     if (table.present && !table.hasStockColumn && table.rows) {
@@ -1313,7 +1356,7 @@ function insertStockTableKlines() {
 // 4.2 全市场月线平台突破：画月线 K 线 + 多年底部箱体阴影 + 箱体上沿 pivot 线 + 突破月标记。
 function insertMonthlyBreakoutKlines() {
   const hook = "klines.m5_monthly_base";
-  const tableWrap = SEC.find("m5_monthly_base", ".table-wrap");
+  const tableWrap = stockTableWrap("m5_monthly_base");
   if (tableWrap && tableWrap.dataset.stockKlinesInserted === "1") return;
   const table = readStockTable(tableWrap);
   if (table.present && !table.hasStockColumn && table.rows) {
@@ -1358,6 +1401,8 @@ function insertMonthlyBreakoutKlines() {
 
 function findMonthlyData(name) {
   const normalized = normalizeStockName(name);
+  const code = name.match(/\d{6}\.(?:SH|SZ|BJ)/i);
+  if (code && monthlyByCode[code[0].toUpperCase()]) return monthlyByCode[code[0].toUpperCase()];
   const tsCode = monthlyNameIndex[name] || monthlyNameIndex[normalized];
   if (!tsCode) return null;
   return monthlyByCode[tsCode] || null;
@@ -1374,9 +1419,9 @@ function buildMonthlyCard(rows, data, fallbackTitle) {
   subtitle.className = "chart-subtitle";
   const first = rows[0];
   const last = rows[rows.length - 1];
-  const pivot = Number(data.base_top_pivot);
+  const pivot = toNumber(data.base_top_pivot);
   subtitle.textContent = `${formatMonth(first.trade_date)} 至 ${formatMonth(last.trade_date)} · ${rows.length} 个月`
-    + (Number.isFinite(pivot) ? ` · 箱体上沿 ${pivot.toFixed(2)}` : "");
+    + (pivot > 0 ? ` · 箱体上沿 ${pivot.toFixed(2)}` : "");
   card.appendChild(title);
   card.appendChild(subtitle);
   card.appendChild(drawMonthlyKline(rows, card, data));
@@ -1401,9 +1446,9 @@ function drawMonthlyKline(rows, card, meta) {
   const volBottom = volTop + volPanelH;
   const svg = svgEl("svg", { viewBox: `0 0 ${width} ${height}`, role: "img" });
 
-  const pivot = Number(meta && meta.base_top_pivot);
+  const pivot = toNumber(meta && meta.base_top_pivot);
   const allPrices = rows.flatMap(r => [r.high, r.low]).filter(Number.isFinite);
-  if (Number.isFinite(pivot)) allPrices.push(pivot);
+  if (pivot > 0) allPrices.push(pivot);
   let min = Math.min(...allPrices);
   let max = Math.max(...allPrices);
   if (!Number.isFinite(min) || !Number.isFinite(max)) { min = 0; max = 1; }
@@ -1429,7 +1474,7 @@ function drawMonthlyKline(rows, card, meta) {
   // 横盘箱体阴影：箱体上沿成形月 → 突破月、上沿以下区域。
   const startIdx = findMonthIndex(rows, meta && meta.base_start_month);
   const breakIdx = findMonthIndex(rows, meta && meta.breakout_month);
-  if (Number.isFinite(pivot) && startIdx >= 0) {
+  if (pivot > 0 && startIdx >= 0) {
     const bx = x(startIdx);
     const bxEnd = breakIdx >= 0 ? x(breakIdx) : x(rows.length - 1);
     const boxTop = y(pivot);
@@ -1467,25 +1512,17 @@ function drawMonthlyKline(rows, card, meta) {
       width: candleWidth.toFixed(2), height: Math.max(1, bodyBottom - bodyTop).toFixed(2),
       class: cls, rx: 1, opacity: 0.88
     }));
-    const hit = svgEl("rect", {
-      x: (px - Math.max(candleWidth, 4) / 2).toFixed(2), y: pad.top,
-      width: Math.max(candleWidth, 4).toFixed(2), height: volBottom - pad.top,
-      fill: "transparent", stroke: "none", style: "cursor:pointer"
-    });
-    hit.addEventListener("mouseenter", () => {
-      tooltip.innerHTML = [
-        `<div style="color:#94a3b8;font-size:11px;margin-bottom:2px;">${formatMonth(row.trade_date)}</div>`,
+  });
+  CK.plotHover(svg, card, tooltip, pad.left, pad.top, usableW, volBottom - pad.top, rows.length, i => {
+    const row = rows[i];
+    tooltip.innerHTML = [
+        `<div style="color:#94a3b8;font-size:11px;margin-bottom:2px;">${CK.esc(formatMonth(row.trade_date))}</div>`,
         `<div>开: ${formatNumber(row.open)} 高: ${formatNumber(row.high)}</div>`,
         `<div>低: ${formatNumber(row.low)} 收: ${formatNumber(row.close)}</div>`
       ].join("");
-      tooltip.style.opacity = "1";
-    });
-    hit.addEventListener("mousemove", event => CK.moveTip(tooltip, card, event));
-    hit.addEventListener("mouseleave", () => { tooltip.style.opacity = "0"; });
-    svg.appendChild(hit);
   });
 
-  if (Number.isFinite(pivot)) {
+  if (pivot > 0) {
     const py = y(pivot);
     svg.appendChild(svgEl("line", {
       x1: pad.left, x2: width - pad.right, y1: py.toFixed(2), y2: py.toFixed(2),
@@ -1548,13 +1585,19 @@ function readStockTable(tableWrap) {
   const rows = tableWrap.querySelectorAll("tbody tr").length;
   if (stockIndex < 0) return { names: [], rows: rows, hasStockColumn: false, present: true };
   const names = Array.from(tableWrap.querySelectorAll("tbody tr"))
-    .map(row => row.children[stockIndex] ? normalizeStockName(row.children[stockIndex].textContent) : "")
+    .map(row => {
+      const name = row.children[stockIndex]?.textContent.trim() || "";
+      const code = row.children[headers.indexOf("代码")]?.textContent.match(/\d{6}\.(?:SH|SZ|BJ)/i);
+      return code && !name.includes(code[0]) ? name + "（" + code[0] + "）" : name;
+    })
     .filter(Boolean);
   return { names: names, rows: rows, hasStockColumn: true, present: true };
 }
 
 function findStockData(name) {
   const normalized = normalizeStockName(name);
+  const code = name.match(/\d{6}\.(?:SH|SZ|BJ)/i);
+  if (code && stockByCode[code[0].toUpperCase()]) return stockByCode[code[0].toUpperCase()];
   const tsCode = stockNameIndex[name] || stockNameIndex[normalized];
   if (!tsCode) return null;
   return stockByCode[tsCode] || null;
@@ -1563,7 +1606,7 @@ function findStockData(name) {
 function normalizeStockName(value) {
   return String(value || "")
     .replace(/\s+/g, "")
-    .replace(/[（(]\d{6}\.(?:SH|SZ|BJ)[)）]/g, "")
+    .replace(/[（(][^）)]*[）)]/g, "")
     .trim();
 }
 
@@ -1611,10 +1654,12 @@ function buildKlineCard(rows, indexData, fallbackTitle) {
 }
 
 function drawKline(rows, card) {
+  const ma20 = rollingAverage(rows, 20);
+  const ma60 = rollingAverage(rows, 60);
   const enriched = rows.map((row, idx) => ({
     ...row, idx,
-    ma20: rollingAverage(rows, idx, 20),
-    ma60: rollingAverage(rows, idx, 60)
+    ma20: ma20[idx],
+    ma60: ma60[idx]
   }));
   const width = 560;
   const height = 340;
@@ -1683,26 +1728,15 @@ function drawKline(rows, card) {
       height: bodyHeight.toFixed(2),
       class: cls, rx: 1, opacity: 0.88
     }));
-    const hit = svgEl("rect", {
-      x: (px - Math.max(candleWidth, 4) / 2).toFixed(2),
-      y: pad.top,
-      width: Math.max(candleWidth, 4).toFixed(2),
-      height: amountBottom - pad.top,
-      fill: "transparent", stroke: "none",
-      style: "cursor:pointer"
-    });
-    hit.addEventListener("mouseenter", () => {
-      tooltip.innerHTML = [
-        `<div style="color:#94a3b8;font-size:11px;margin-bottom:2px;">${formatDate(row.trade_date)}</div>`,
+  });
+  CK.plotHover(svg, card, tooltip, pad.left, pad.top, usableW, amountBottom - pad.top, enriched.length, i => {
+    const row = enriched[i];
+    tooltip.innerHTML = [
+        `<div style="color:#94a3b8;font-size:11px;margin-bottom:2px;">${CK.esc(formatDate(row.trade_date))}</div>`,
         `<div>开: ${formatNumber(row.open)} 高: ${formatNumber(row.high)}</div>`,
         `<div>低: ${formatNumber(row.low)} 收: ${formatNumber(row.close)}</div>`,
         `<div>涨跌幅: ${formatPercent(row.pct_chg)} · 成交额: ${formatAmount(row.amount)}</div>`
       ].join("");
-      tooltip.style.opacity = "1";
-    });
-    hit.addEventListener("mousemove", event => CK.moveTip(tooltip, card, event));
-    hit.addEventListener("mouseleave", () => { tooltip.style.opacity = "0"; });
-    svg.appendChild(hit);
   });
 
   drawMaLine(enriched, "ma20", "var(--blue)");
@@ -1722,13 +1756,22 @@ function drawKline(rows, card) {
   }
 }
 
-function rollingAverage(rows, idx, windowSize) {
-  if (idx + 1 < windowSize) return null;
-  const slice = rows.slice(idx - windowSize + 1, idx + 1).map(row => row.close).filter(Number.isFinite);
-  if (slice.length !== windowSize) return null;
-  return slice.reduce((sum, value) => sum + value, 0) / windowSize;
+function rollingAverage(rows, size) {
+  let sum = 0;
+  let valid = 0;
+  return rows.map((row, i) => {
+    if (Number.isFinite(row.close)) {
+      sum += row.close;
+      valid++;
+    }
+    if (i >= size && Number.isFinite(rows[i - size].close)) {
+      sum -= rows[i - size].close;
+      valid--;
+    }
+    return valid === size ? sum / size : null;
+  });
 }
-function toNumber(value) { const n = Number(value); return Number.isFinite(n) ? n : null; }
+function toNumber(value) { return CK.num(value); }
 function formatNumber(value) {
   if (!Number.isFinite(value)) return "—";
   const abs = Math.abs(value);
@@ -1751,7 +1794,8 @@ function formatAmount(value) {
 CHINEXT_PE_CHART_JS = r"""
 const P = __payload || {};
 const HOOK = "chinext-pe-ttm";
-const rows = (P.records || []).filter(r => r && r.trade_date && Number.isFinite(Number(r.pe_ttm)));
+const rows = (P.records || []).filter(r => r && r.trade_date && CK.num(r.pe_ttm) !== null)
+  .sort((a, b) => String(a.trade_date).localeCompare(String(b.trade_date)));
 if (!rows.length) {
   window.__render.attest(HOOK, { rendered: 0, matched: 0, expected: 1,
     unmatched: [{ name: "chinext-pe-ttm", reason: "no_payload" }] });
@@ -1762,13 +1806,13 @@ const SEC = window.__sec;
 const { svgEl, svgText } = CK;
 const formatDate = CK.fmt.date;
 
-const pctText = Number.isFinite(Number(P.percentile_full_history))
+const pctText = CK.num(P.percentile_full_history) !== null
   ? ` · 2010年以来分位 ${Number(P.percentile_full_history).toFixed(1)}%`
   : "";
 const card = CK.card(
   "chart-card",
   "创业板指 PE-TTM",
-  `截至 ${formatDate(P.as_of)} · 最新 ${Number(P.latest).toFixed(2)} 倍${pctText}`
+  `截至 ${formatDate(P.as_of)} · 最新 ${CK.num(P.latest)?.toFixed(2) ?? "—"} 倍${pctText}`
 );
 card.classList.add("chinext-pe-card");
 
@@ -1805,10 +1849,11 @@ const hit = svgEl("rect", { x: pad.left, y: pad.top, width: width - pad.left - p
   height: height - pad.top - pad.bottom, fill: "transparent", stroke: "none", style: "cursor:pointer" });
 hit.addEventListener("mousemove", e => {
   const rect = svg.getBoundingClientRect();
+  if (!rect.width) return;
   const px = (e.clientX - rect.left) * (width / rect.width);
   const idx = Math.max(0, Math.min(rows.length - 1,
     Math.round((px - pad.left) / (width - pad.left - pad.right) * (rows.length - 1))));
-  tooltip.innerHTML = `<div style="color:#94a3b8;font-size:11px;margin-bottom:2px;">${formatDate(rows[idx].trade_date)}</div>` +
+  tooltip.innerHTML = `<div style="color:#94a3b8;font-size:11px;margin-bottom:2px;">${CK.esc(formatDate(rows[idx].trade_date))}</div>` +
     `<div>PE-TTM: ${Number(rows[idx].pe_ttm).toFixed(2)} 倍</div>`;
   tooltip.style.opacity = "1";
   CK.moveTip(tooltip, card, e);
@@ -1852,7 +1897,7 @@ const reportBody = document.getElementById("report-body");
 if (!reportBody) return;
 
 const styleItems = Array.isArray(payload.indices) ? payload.indices : [];
-if (!styleItems.length) return;
+
 
 const { svgEl, svgText } = CK;
 const formatDate = CK.fmt.date;
@@ -1862,7 +1907,7 @@ styleItems.forEach(item => { byKey[item.key] = item; });
 
 const chartDefs = [
   {
-    title: "规模轴 · 归一化走势（60 日，起点=100）",
+    title: `规模轴 · 归一化走势（${displayDays} 日，起点=100）`,
     keys: ["mega_cap", "csi300", "csi500", "csi1000", "guozheng2000"],
     footnoteKey: "guozheng2000",
     styles: {
@@ -1874,7 +1919,7 @@ const chartDefs = [
     }
   },
   {
-    title: "成长 / 价值 / 红利 · 归一化走势（60 日，起点=100）",
+    title: `成长 / 价值 / 红利 · 归一化走势（${displayDays} 日，起点=100）`,
     keys: ["csi300_growth", "csi300_value", "csi_dividend"],
     styles: {
       csi300_growth: { color: "var(--violet)", width: 2.8, dash: "" },
@@ -1963,7 +2008,7 @@ function normalizeRecords(records) {
   return (Array.isArray(records) ? records : [])
     .map(row => ({
       trade_date: String(row.trade_date || ""),
-      close: Number(row.close)
+      close: CK.num(row.close)
     }))
     .filter(row => row.trade_date && Number.isFinite(row.close))
     .sort((a, b) => a.trade_date.localeCompare(b.trade_date));
@@ -2043,29 +2088,17 @@ function drawNormalizedLines(chart, card) {
   });
 
   const tooltip = CK.tooltip(card);
-  const hitWidth = Math.max(6, usableW / Math.max(chart.dates.length, 1));
-  chart.dates.forEach(date => {
-    const px = x(date);
-    const hit = svgEl("rect", {
-      x: (px - hitWidth / 2).toFixed(2),
-      y: pad.top,
-      width: hitWidth.toFixed(2),
-      height: usableH,
-      fill: "transparent",
-      stroke: "none",
-      style: "cursor:pointer"
+  const points = chart.series.map(item => new Map(item.points.map(p => [p.date, p.value])));
+  CK.plotHover(svg, card, tooltip, pad.left, pad.top, usableW, usableH, chart.dates.length, i => {
+    const date = chart.dates[i];
+    tooltip.replaceChildren(document.createTextNode(formatDate(date)));
+    chart.series.forEach((item, j) => {
+      const value = points[j].get(date);
+      if (value === undefined) return;
+      const line = document.createElement("div");
+      line.textContent = item.name + ": " + value.toFixed(1);
+      tooltip.append(line);
     });
-    hit.addEventListener("mouseenter", () => {
-      const rows = chart.series.map(item => {
-        const point = item.points.find(p => p.date === date);
-        return point ? `<div>${item.name}: <strong>${point.value.toFixed(1)}</strong></div>` : "";
-      }).filter(Boolean);
-      tooltip.innerHTML = [`<div style="color:#94a3b8;font-size:11px;margin-bottom:2px;">${formatDate(date)}</div>`].concat(rows).join("");
-      tooltip.style.opacity = rows.length ? "1" : "0";
-    });
-    hit.addEventListener("mousemove", event => CK.moveTip(tooltip, card, event));
-    hit.addEventListener("mouseleave", () => { tooltip.style.opacity = "0"; });
-    svg.appendChild(hit);
   });
   return svg;
 }
@@ -2153,7 +2186,8 @@ panel.appendChild(el("div", "sf-head",
 /* 1. 三窗口切换 + 四张小图 */
 const views = P.views || {};
 const VIEW_ORDER = [["60d", "60 日"], ["1y", "1 年"], ["3y", "3 年"]];
-const viewDefs = VIEW_ORDER.filter(([key]) => views[key]).map(([key, name]) => ({ key, name }));
+const viewDefs = VIEW_ORDER.filter(([key]) => views[key] && keys.some(k => views[key][k])).map(([key, name]) => ({ key, name }));
+if (!viewDefs.length) { window.__render.fail("hook:" + HOOK, "no style factor views"); return; }
 const toolbar = el("div", "sf-toolbar");
 toolbar.appendChild(el("span", "", "风格比值走势（本窗口起点 = 100，向上 = 小盘 / 成长 / 更小市值 / 红利）"));
 const buttons = [];
@@ -2187,7 +2221,11 @@ panel.appendChild(buildDetails());
 
 anchor.after(panel);
 setView(viewDefs.some(v => v.key === "1y") ? "1y" : (viewDefs[0] || {}).key);
-window.__render.attest(HOOK, { rendered: 1, matched: 1, expected: 1, unmatched: [], el: panel });
+if (grid.querySelector("svg")) {
+  window.__render.attest(HOOK, { rendered: 1, matched: 1, expected: 1, unmatched: [], el: panel });
+} else {
+  window.__render.fail("hook:" + HOOK, "no drawable style factor series");
+}
 
 function windowIndices(stat) {
   const idx = [];
@@ -2208,6 +2246,10 @@ function setView(view) {
     const idx = windowIndices(stat).filter(i => Number.isFinite(F[k].level[i]));
     if (idx.length < 2) { cc.note.textContent = "该窗口有效观测不足"; return; }
     const base = stat.raw_start;
+    if (!Number.isFinite(base) || base === 0) {
+      cc.note.textContent = "该窗口无有效基准";
+      return;
+    }
     const upper = idx.map(i => F[k].level[i] / base * 100);
     const panels = [{ values: upper, ref: 100, color: COLORS[k], unit: "本窗口起点=100", height: 150 }];
     cc.host.appendChild(drawPanels(k, idx, panels, cc));
@@ -2228,6 +2270,7 @@ function drawPanels(k, idx, panels, cc) {
   const scales = [];
   panels.forEach((p, pi) => {
     const vals = p.values.concat(p.extra || []).filter(Number.isFinite);
+    if (!vals.length) return;
     let lo = Math.min(...vals), hi = Math.max(...vals);
     if (p.ref != null) { lo = Math.min(lo, p.ref); hi = Math.max(hi, p.ref); }
     const padV = Math.max((hi - lo) * 0.09, 0.1);
@@ -2275,10 +2318,11 @@ function drawPanels(k, idx, panels, cc) {
   svg.appendChild(cursor);
   hit.addEventListener("mousemove", ev => {
     const r = svg.getBoundingClientRect();
+    if (!r.width) return;
     const sx = (ev.clientX - r.left) * W / r.width;
     const j = Math.max(0, Math.min(n - 1, Math.round((sx - padL) / usableW * (n - 1))));
     cursor.setAttribute("x1", x(j)); cursor.setAttribute("x2", x(j)); cursor.setAttribute("opacity", 1);
-    const rows = [`<div style="color:#94a3b8;font-size:11px">${dates[idx[j]]}</div>`];
+    const rows = [`<div style="color:#94a3b8;font-size:11px">${CK.esc(dates[idx[j]])}</div>`];
     scales.forEach(({ p }, pi) => {
       const v = p.values[j];
       const lab = pi === 0 ? "相对强弱" : "60日相对变化";
@@ -2317,7 +2361,7 @@ function buildDetails() {
   d.appendChild(el("summary", "", "口径、全收益核验与数据质量"));
   (P.order || []).filter(k => M[k]).forEach(k => {
     const p = el("p");
-    p.innerHTML = `<b>${M[k].name}</b>：`;
+    p.append(el("b", "", M[k].name), "：");
     p.appendChild(document.createTextNode(`${M[k].formula}；${M[k].description}`));
     d.appendChild(p);
   });
@@ -2396,7 +2440,7 @@ const charts = [
   { title: "成交额趋势", fields: [{ key: "成交额", color: "var(--blue)", scale: 1e9, unit: "万亿" }] },
   { title: "活跃度 / 情绪值", fields: [{ key: "活跃度", color: "var(--orange)" }, { key: "情绪值", color: "var(--purple)" }] },
   { title: "融资净买入 × 融资余额/流通市值", type: "bar",
-    fields: [{ key: "融资净买入", color: "var(--green)", scale: 1e8, unit: "亿" }],
+    fields: [{ key: "融资净买入", color: "linear-gradient(90deg,var(--red) 50%,var(--green) 50%)", scale: 1e8, unit: "亿" }],
     secondary: { key: "融资余额/流通市值", color: "var(--blue)", unit: "%" } },
   { title: "上涨 vs 下跌家数占比", type: "share", fields: [{ key: "上涨", color: "var(--red)" }, { key: "下跌", color: "var(--green)" }] },
   { title: "涨停 vs 跌停家数", fields: [{ key: "涨停", color: "var(--red)" }, { key: "跌停", color: "var(--green)" }] },
@@ -2412,6 +2456,7 @@ charts.forEach(config => {
   subtitle.className = "chart-subtitle";
   card.appendChild(title);
   const drawable = drawChart(records, config, card, subtitle);
+  if (subtitle.textContent) card.appendChild(subtitle);
   card.appendChild(drawable);
   const legendFields = config.secondary ? config.fields.concat([config.secondary]) : config.fields;
   card.appendChild(CK.legend(legendFields.map(field => [field.key, field.color])));
@@ -2473,6 +2518,7 @@ function drawChart(rows, config, card, subtitle) {
   }
   const leftSource = series.length ? series.flatMap(item => item.points) : secondary.points;
   const allValues = leftSource.map(p => p.value);
+  if (config.type === "bar") allValues.push(0);
   let min = Math.min(...allValues);
   let max = Math.max(...allValues);
   if (min === max) { min -= 1; max += 1; }
@@ -2506,6 +2552,7 @@ function drawChart(rows, config, card, subtitle) {
   const isBar = config.type === "bar";
   const barWidth = isBar ? Math.max(2, usableW / rows.length * 0.55) : 0;
   const y0 = y(0);
+  if (isBar) svg.appendChild(svgEl("line", {x1: pad.left, x2: width-pad.right, y1: y0, y2: y0, class: "axis"}));
 
   series.forEach(item => {
     if (isBar) {
@@ -2525,15 +2572,15 @@ function drawChart(rows, config, card, subtitle) {
         svg.appendChild(rect);
         const hit = svgEl("rect", {
           x: (px - barWidth / 2).toFixed(2),
-          y: Math.min(py, y0).toFixed(2),
+          y: pad.top,
           width: barWidth.toFixed(2),
-          height: Math.max(1, barH).toFixed(2),
+          height: usableH,
           fill: "transparent", stroke: "none",
           style: "cursor:pointer"
         });
         hit.addEventListener("mouseenter", () => {
           rect.setAttribute("opacity", "1");
-          tooltip.innerHTML = `<div style="color:#94a3b8;font-size:11px;margin-bottom:2px;">${formatDate(p.date)}</div><div style="font-weight:600;">${item.field.key}: ${formatValue(p.value, item.field.unit)}</div>`;
+          tooltip.innerHTML = `<div style="color:#94a3b8;font-size:11px;margin-bottom:2px;">${CK.esc(formatDate(p.date))}</div><div style="font-weight:600;">${item.field.key}: ${formatValue(p.value, item.field.unit)}</div>`;
           tooltip.style.opacity = "1";
         });
         hit.addEventListener("mousemove", e => CK.moveTip(tooltip, card, e));
@@ -2557,7 +2604,7 @@ function drawChart(rows, config, card, subtitle) {
           style: "cursor:pointer"
         });
         hit.addEventListener("mouseenter", () => {
-          tooltip.innerHTML = `<div style="color:#94a3b8;font-size:11px;margin-bottom:2px;">${formatDate(p.date)}</div><div style="font-weight:600;">${item.field.key}: ${formatValue(p.value, item.field.unit)}</div>`;
+          tooltip.innerHTML = `<div style="color:#94a3b8;font-size:11px;margin-bottom:2px;">${CK.esc(formatDate(p.date))}</div><div style="font-weight:600;">${item.field.key}: ${formatValue(p.value, item.field.unit)}</div>`;
           tooltip.style.opacity = "1";
         });
         hit.addEventListener("mousemove", e => CK.moveTip(tooltip, card, e));
@@ -2582,7 +2629,7 @@ function drawChart(rows, config, card, subtitle) {
         style: "cursor:pointer"
       });
       hit.addEventListener("mouseenter", () => {
-        tooltip.innerHTML = `<div style="color:#94a3b8;font-size:11px;margin-bottom:2px;">${formatDate(p.date)}</div><div style="font-weight:600;">${item.field.key}: ${formatValue(p.value, item.field.unit)}</div>`;
+        tooltip.innerHTML = `<div style="color:#94a3b8;font-size:11px;margin-bottom:2px;">${CK.esc(formatDate(p.date))}</div><div style="font-weight:600;">${item.field.key}: ${formatValue(p.value, item.field.unit)}</div>`;
         tooltip.style.opacity = "1";
       });
       hit.addEventListener("mousemove", e => CK.moveTip(tooltip, card, e));
@@ -2594,8 +2641,8 @@ function drawChart(rows, config, card, subtitle) {
     svg.appendChild(svgText(width - 4, height - pad.bottom, formatValue(rmin, item.field.unit), "end", item.field.color));
   }
   const leftUnit = series.length ? config.fields[0].unit : (secondary ? secondary.field.unit : "");
-  svg.appendChild(svgText(4, pad.top + 4, formatValue(max, leftUnit), "start", "var(--text-tertiary)"));
-  svg.appendChild(svgText(4, height - pad.bottom, formatValue(min, leftUnit), "start", "var(--text-tertiary)"));
+  if (series.length) svg.appendChild(svgText(4, pad.top + 4, formatValue(max, leftUnit), "start", "var(--text-tertiary)"));
+  if (series.length) svg.appendChild(svgText(4, height - pad.bottom, formatValue(min, leftUnit), "start", "var(--text-tertiary)"));
   return svg;
 }
 
@@ -2664,7 +2711,7 @@ function drawShareChart(rows, config, card, subtitle) {
       upRect.setAttribute("opacity", "1");
       downRect.setAttribute("opacity", "1");
       tooltip.innerHTML = [
-        `<div style="color:#94a3b8;font-size:11px;margin-bottom:2px;">${formatDate(bar.date)}</div>`,
+        `<div style="color:#94a3b8;font-size:11px;margin-bottom:2px;">${CK.esc(formatDate(bar.date))}</div>`,
         `<div style="font-weight:600;">${upField.key}: ${bar.up} 家（${upPct}%）</div>`,
         `<div style="font-weight:600;">${downField.key}: ${bar.down} 家（${downPct}%）</div>`
       ].join("");
@@ -2748,8 +2795,13 @@ def load_lifecycle_payload(input_path: Path, days: int) -> Optional[Dict[str, An
     try:
         from theme_lifecycle import build_window_payload, get_connection
 
-        with get_connection() as conn:
-            payload = build_window_payload(conn, asof, days)
+        import db_core
+
+        try:
+            with get_connection() as conn:
+                payload = build_window_payload(conn, asof, days)
+        finally:
+            db_core.close_pool()
     except (Exception, SystemExit) as exc:  # noqa: BLE001
         print(f"[theme-lifecycle] 跳过生命周期区块：{exc}", file=sys.stderr)
         return None
@@ -2805,9 +2857,10 @@ def build_job(args) -> RenderJob:
     stock_kline_data = extract_stock_kline_payload(
         stock_klines_raw,
         stock_kline_source,
+        table_text="\n".join(line for line in markdown_text.splitlines() if line.lstrip().startswith("|")),
         missing=bool((evidence.get("metadata") or {}).get("missing")) and not stock_klines_raw,
     )
-    style_series_payload = extract_style_series_payload(evidence)
+    monthly = stock_kline_data.pop("monthly", {})
     # 风格因子面板：只在报告真的写了「风格因子」表时挂（HTML 只呈现 Markdown 已有的
     # 内容）；挂上之后旧的 Baostock 归一化对比图退场，两套风格图不并存。
     style_factor_path = (
@@ -2821,8 +2874,7 @@ def build_job(args) -> RenderJob:
         extract_style_factor_payload(evidence, style_factor_path, style_factor_target)
         if style_factor_target else None
     )
-    if style_factor_payload:
-        style_series_payload = None
+    style_series_payload = None if is_swing or style_factor_payload else extract_style_series_payload(evidence)
     state_timeline_payload = extract_state_timeline_payload(evidence)
     concentration_payload = extract_concentration_payload(evidence)
     # 集中度轨迹图只挂在 2.x 报告上：legacy(1.x) 章节里没有 1.2 四卡读数，凭空
@@ -2921,7 +2973,7 @@ def build_job(args) -> RenderJob:
             payload={
                 "index": index_kline_data,
                 "stocks": stock_kline_data,
-                "stocks_monthly": stock_kline_data.get("monthly") or {},
+                **({} if is_swing else {"stocks_monthly": monthly}),
                 "display_days": INDEX_KLINE_DISPLAY_DAYS,
                 "display_months": MONTHLY_KLINE_DISPLAY_MONTHS,
             },
@@ -2933,7 +2985,7 @@ def build_job(args) -> RenderJob:
         expects=kline_expects,
     )
     builder.add_chart_hook(
-        ChartHook(name="market-trends", payload=market_data, js=MARKET_TRENDS_JS),
+        ChartHook(name="market-trends", payload={"records": market_data["records"]}, js=MARKET_TRENDS_JS),
         # The count is declared here and produced there: the JS builds its own
         # chart list, so a drift between the two is a real signal, not noise.
         expects=market_trend_expects,

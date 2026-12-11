@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Sequence
 
+from .contract import ContractError
 from .builder import HtmlReportBuilder, list_themes
 
 
@@ -106,6 +107,8 @@ def _run(
     validation_warning: Optional[str] = None
     try:
         html_text = job.builder.render(job.markdown_text, validate=not args.no_validate)
+    except ContractError:
+        raise
     except RuntimeError as exc:
         if strict or args.no_validate:
             raise

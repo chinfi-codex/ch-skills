@@ -9,13 +9,16 @@ raises ``ContractError`` for hard failures.
 
 from __future__ import annotations
 
+from bisect import bisect_left
+from collections.abc import Mapping
+import math
 import argparse
 import json
 import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Sequence, Tuple
 
 SCRIPT_ROOT = Path(__file__).resolve().parent
 _BUNDLED_SHARED = SCRIPT_ROOT / "_shared"
@@ -23,34 +26,39 @@ _DEV_SHARED = SCRIPT_ROOT.parents[2] / "shared"
 sys.path.insert(0, str(_BUNDLED_SHARED if _BUNDLED_SHARED.exists() else _DEV_SHARED))
 
 from html_report.contract import ContractError, SectionContract, SectionSpec, strip_numbering
-from html_report.markdown_engine import render_markdown
+from html_report.markdown_engine import render_markdown, strip_front_matter
 
 
 _MD_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$", re.MULTILINE)
-_TABLE_SEPARATOR_RE = re.compile(r"^\s*\|?(?:\s*:?-+:?\s*\|)+\s*$")
-_NUMBER_RE = re.compile(r"[-+]?\d[\d,]*(?:\.\d+)?%?")
+_TABLE_SEPARATOR_RE = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$")
+_NUMBER_RE = re.compile(r"(?:(?<!\d)[+-])?(?:\d{1,3}(?:,\d{3}(?!\d))+|\d+)(?:\.\d+)?%?")
+_NEGATION_GUARD = r"(?<!不构成)(?<!请勿)(?<!切勿)(?<!不宜)(?<!勿)(?<!并非)(?<!无)(?<!未)(?<!非)(?<!不)"
+_TRADE_ACTION = r"(?:(?<!净)(?:买入|卖出)|加仓|止损)"
+_INSTRUCTION_PREFIX = r"(?m)^[ \t]*(?:(?:[-*]|\d+[.、)])\s*)?(?:\*\*)?"
 _FORBIDDEN_ADVICE_PATTERNS = {
     "actionable_trade_instruction": re.compile(
-        r"(?:建议读者|建议投资者|我们建议|操作建议|交易建议|可考虑|应当|应该|宜|请|务必)"
-        r"[^。；\n]{0,24}(?:买入|卖出|加仓|止损)"
+        _NEGATION_GUARD
+        + r"(?:建议读者|建议投资者|我们建议|操作建议|交易建议|可考虑|应当|应该|宜|请|务必)"
+        + r"(?:(?!不构成|请勿|切勿|不宜|勿|并非|无|未)[^。；\n]){0,24}"
+        + _TRADE_ACTION
     ),
     "direct_trade_instruction": re.compile(
-        r"^(?:[-*]\s*)?(?:买入|卖出|加仓|止损)(?:[：:\s]|$)",
-        re.MULTILINE,
+        _INSTRUCTION_PREFIX + _TRADE_ACTION + r"(?:\*\*)?(?:[：:\s]|$)"
     ),
     "standalone_price_target": re.compile(
-        r"^(?:[-*]\s*)?(?:目标价|止损价)\s*(?:为|设为|看到|上看|下看|[:：])?"
-        r"\s*(?:人民币|[¥￥$])?\s*\d",
-        re.MULTILINE,
+        _INSTRUCTION_PREFIX + r"(?:目标价|止损价)(?:\*\*)?\s*(?:为|设为|看到|上看|下看|[:：])?"
+        + r"\s*(?:人民币|[¥￥$])?\s*\d"
     ),
 }
 # 前瞻轴输出的是条件分布，不是预测。这几种写法把「历史上 N 次同类日之后……」
 # 压缩成了一句去掉样本与基准的断言，正是 forward_odds.md 明令禁止的。
 _FORBIDDEN_FORECAST_PATTERNS = {
     "bare_probability_claim": re.compile(
-        r"(?:大概率|多半|基本上?)(?:会|将|要)?(?:上涨|反弹|回升|走强|下跌|回落|走弱)"
+        _NEGATION_GUARD + r"(?:大概率|多半|基本上?)(?:会|将|要)?(?:上涨|反弹|回升|走强|下跌|回落|走弱)"
     ),
-    "imminent_move_claim": re.compile(r"(?:反弹|下跌|回调|拐点|见底|见顶)(?:在即|已至|确认了?)"),
+    "imminent_move_claim": re.compile(
+        _NEGATION_GUARD + r"(?<!交叉)(?:反弹|下跌|回调|拐点|见底|见顶)(?:在即|已至|确认了?)"
+    ),
 }
 _NUMERIC_EVIDENCE_KEYS = {
     "amount_concentration",
@@ -79,7 +87,7 @@ _AUX_PROVENANCE_GLOBS = (
 # 就不会有。硬判会逼出「3.85 / 4.25」这种并列写法，所以只在这一节降为软告警。
 _DERIVED_AGGREGATE_SECTIONS = ("m4_risk_types",)
 _DERIVED_AGGREGATE_SUBSECTION_RE = re.compile(
-    r"^#{1,4}[ \t]*(?:\d+(?:\.\d+)*[ \t]*)?风险类型归纳[ \t]*\n(.*?)(?=^#{1,4}[ \t]|\Z)",
+    r"^#{1,4}[ \t]*(?:\d+(?:[.、]\d+)*[.、]?[ \t]*)?风险类型归纳(?:[（(][^\n）)]*[）)])?[ \t]*\n(.*?)(?=^#{1,4}[ \t]|\Z)",
     re.M | re.S,
 )
 # 数字限流针对的是判断段里的读数密度，不是模板强制的结构块。以下几类整段跳过：
@@ -88,27 +96,43 @@ _DEFINITION_PREFIXES = (
     "判据", "判定规则", "数据源", "数据基础", "分层口径", "口径", "字段口径",
     "时间口径", "来源", "注", "说明", "预筛", "前高折扣",
 )
-_CARD_BULLET_RE = re.compile(r"^[-*]\s*\*\*([^*]+)\*\*\s*[：:]")
+_CARD_BULLET_RE = re.compile(r"^[-*]\s*(?:\*\*)?([^*：:]+?)(?:\*\*)?\s*[：:]")
 _STATE_CARD_LABELS = {
-    "趋势状态", "极值轴", "计数器", "当日阈值", "相位证据", "升档说明",
+    "趋势状态", "前瞻轴", "极值状态", "成交额集中度", "极值轴", "计数器", "当日阈值", "相位证据", "升档说明",
     "近 5 日轨迹", "解除进度",
 }
 _BULLET_RE = re.compile(r"^[-*+]\s+|^\d+[.、)]\s+")
 _THRESHOLD_RE = re.compile(r"[<>≤≥]")
 # 窗口标签与时间戳不是读数：「5 日均」「20 日线」「120 日高点」「09:31」
 # 「2026-08-19」都只是坐标，计进限流会让每段都超标。
-_DATE_TOKEN_RE = re.compile(r"\d{4}-\d{2}-\d{2}|(?<!\d)\d{1,2}-\d{2}(?!\d)")
-_CLOCK_TOKEN_RE = re.compile(r"(?<!\d)\d{1,2}:\d{2}")
+_DATE_TOKEN_RE = re.compile(r"(?<!\d)(?:\d{4}-)?(?:0?[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?![\d%])")
+_CLOCK_TOKEN_RE = re.compile(r"(?<!\d)\d{1,2}:\d{2}(?::\d{2})?")
 _WINDOW_TOKEN_RE = re.compile(
     r"(?<![\d.])\d+(?:\.\d+)?\s*(?:个交易日|个月|个季度|日线|日均|日|天|周|月|年|季度)"
 )
 # 指数名里的数字也不是读数：科创50、沪深300、中证1000、国证2000、300成长。
-# 判据是「紧贴中文、没有空格、后面不接单位」——「跌停 137 家」有空格，不受影响。
-_UNIT_CHARS = "%亿万倍家只个日月年天周次条股元笔pctbp"
+_UNIT_SUFFIX = r"(?:[%亿万倍家只个日月年天周次条股元笔]|pct\b|bp\b)"
 _NAME_NUMBER_RE = re.compile(
-    rf"(?<=[\u4e00-\u9fff])\d+(?:\.\d+)?(?![.\d])(?![{_UNIT_CHARS}])"
-    rf"|(?<![\d.%])\d+(?![{_UNIT_CHARS}])(?=[\u4e00-\u9fff])"
+    rf"(?:科创|中证|沪深|国证|上证|深证|创业板)(?:2000|1000|800|500|300|100|50)(?![\d.])(?!{_UNIT_SUFFIX})"
+    r"|300(?:成长|价值)", re.I
 )
+
+
+def _report_body(text: str) -> str:
+    lines = []
+    fence = None
+    for line in strip_front_matter(text).splitlines():
+        marker = re.match(r"^\s*(`{3,}|~{3,})", line)
+        if fence:
+            if line.strip().startswith(fence) and not line.strip().strip(fence[0]):
+                fence = None
+            lines.append("")
+        elif marker:
+            fence = marker[1]
+            lines.append("")
+        else:
+            lines.append(line)
+    return "\n".join(lines)
 
 
 @dataclass(frozen=True)
@@ -134,6 +158,7 @@ def validate_dms_content(
     # Reuse the same renderer and resolver as the eventual HTML build.  This
     # makes heading existence/order/level failures part of one hard verdict.
     contract.stamp(render_markdown(markdown_text))
+    markdown_text = _report_body(markdown_text)
     sections = _resolve_markdown_sections(markdown_text, contract.sections)
     problems: List[str] = []
     warnings: List[Dict[str, Any]] = []
@@ -206,10 +231,11 @@ def validate_dms_content(
     temp_macro_tables = _validate_temp_macro_tables(sections, contract, problems)
 
     provenance = _NumberProvenance(evidence, aux_payloads)
-    derived_only = _derived_only_tokens(markdown_text, sections)
+    table_readings = list(_table_readings(markdown_text))
+    derived_only = _derived_only_tokens(markdown_text, sections, table_readings)
     table_numeric = _validate_table_numbers(
         markdown_text, evidence, problems, warnings,
-        provenance=provenance, derived_only_tokens=derived_only,
+        provenance=provenance, derived_only_tokens=derived_only, readings=table_readings,
     )
     paragraph_detail = _paragraph_warnings(markdown_text, provenance, table_numeric["tokens"])
     warnings.extend(paragraph_detail["warnings"])
@@ -252,6 +278,7 @@ def _resolve_markdown_sections(
     markdown_text: str,
     specs: Sequence[SectionSpec],
 ) -> Dict[str, MarkdownSection]:
+    markdown_text = _report_body(markdown_text)
     matches = list(_MD_HEADING_RE.finditer(markdown_text))
     parsed: List[MarkdownSection] = []
     for index, match in enumerate(matches):
@@ -304,18 +331,18 @@ def _resolve_markdown_sections(
 
 def _matches_degradation(body: str, spec: SectionSpec) -> str:
     for pattern in spec.degraded_patterns:
-        if re.search(pattern, body, re.IGNORECASE | re.DOTALL):
+        if re.search(pattern, body, re.IGNORECASE):
             return pattern
     return ""
 
 
 def _rated_theme_count(body: str, cell_pattern: str = r"★★★|★★") -> int:
     count = 0
-    for line in body.splitlines():
+    for line in _report_body(body).splitlines():
         if not line.lstrip().startswith("|") or _TABLE_SEPARATOR_RE.match(line):
             continue
         cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if any(re.fullmatch(cell_pattern, cell) for cell in cells):
+        if any(re.fullmatch(cell_pattern, cell.strip("*_")) for cell in cells):
             count += 1
     return count
 
@@ -444,11 +471,12 @@ def _validate_forward_axis(
     # 前瞻轴纪律语句所在章节随契约版本而变：legacy 在 1.1 情绪趋势；2.x 的前瞻轴
     # 读数在环境与仓位总闸门(1.2)或第 2 章大盘温度与风格都可能落地，取两章并集检查，
     # 避免模型把「情绪脉冲」写进第 2 章时 R1 误报缺失。
-    body = "\n".join(
-        sections[key].body
-        for key in ("sentiment_trend", "pos_gate", "temp_macro")
-        if key in sections
-    )
+    body = "\n".join(dict.fromkeys(
+        re.split(r"[；;。，,]\s*(?=(?:顶部|尾部|回撤风险|未来\s*\d+\s*日跌破))", line)[0]
+        for key in ("sentiment_trend", "pos_gate", "temp_macro") if key in sections
+        for line in sections[key].body.splitlines()
+        if "前瞻轴" in line or "情绪脉冲" in line or "同类日" in line
+    ))
     detail: Dict[str, Any] = {
         "card_available": bool(card.get("available")),
         "pulse_available": bool(pulse.get("available")),
@@ -473,7 +501,7 @@ def _validate_forward_axis(
     publishable = bool(signal.get("publishable"))
 
     # R2 没命中就不许出现「情绪脉冲触发」这个判断词
-    claimed = "情绪脉冲触发" in body
+    claimed = bool(re.search(r"(?<!未)(?<!未达)(?<!无)(?<!非)(?<!不构成)情绪脉冲(?:已)?触发", body))
     detail["claimed_trigger"] = claimed
     if claimed and not (gate_hit and publishable):
         problems.append(
@@ -492,7 +520,7 @@ def _validate_forward_axis(
         mentioned_horizons = sorted({
             int(match.group(1))
             for match in re.finditer(
-                r"(?:\+|T\s*\+|未来)\s*(\d+)\s*日", body, re.IGNORECASE
+                r"(?:\+|T\s*\+|未来)\s*(\d+)\s*(?=日|[/、]\s*\+)", body, re.IGNORECASE
             )
         })
         unknown = [days for days in mentioned_horizons if days not in horizon_rows]
@@ -547,22 +575,22 @@ def _validate_forward_axis(
     return detail
 
 
-_STYLE_TABLE_RE = re.compile(r"^\|\s*风格因子\s*\|", re.M)
+_STYLE_TABLE_RE = re.compile(r"^[ \t]*\|\s*风格因子\s*\|", re.M)
 # 「轮动 / 反转 / 切换」是方向性的风格判断词，只有机判读数里真有 20 日与 60 日
 # 方向相反（rotation_code=reversal_20v60）才允许出现；10 日与 20 日相反只能叫
 # 「短期出现变化」。
-_STYLE_REVERSAL_RE = re.compile(r"风格(?:发生)?(?:轮动|反转|切换)")
-_EMOTION_TABLE_RE = re.compile(r"^\|\s*指标\s*\|", re.M)
+_STYLE_REVERSAL_RE = re.compile(r"(?<!未发生)(?<!尚未)(?<!并未)(?<!无)(?<!不构成)(?<!并非)风格(?:发生)?(?:轮动|反转|切换)(?!尚未确认)")
+_EMOTION_TABLE_RE = re.compile(r"^[ \t]*\|\s*指标\s*\|", re.M)
 # dms/2.4.0 起风格因子表固定五列：10 日、120 日与分位列退出正文（证据仍在 evidence），
 # 10 日只在与 20 日反向时写进「延续还是在变」，分位只在极端位置写一句。
 STYLE_TABLE_COLUMNS = ("风格因子", "当前偏向", "20日", "60日", "延续还是在变")
-_STYLE_HEADER_LINE_RE = re.compile(r"^\|\s*风格因子\s*\|.*$", re.M)
+_STYLE_HEADER_LINE_RE = re.compile(r"^[ \t]*\|\s*风格因子\s*\|.*$", re.M)
 
 
 def _contract_at_least(contract: SectionContract, minimum: Tuple[int, int]) -> bool:
     match = re.match(r"^dms/(\d+)\.(\d+)", contract.version)
     return bool(match) and (int(match.group(1)), int(match.group(2))) >= minimum
-_INDEX_TABLE_RE = re.compile(r"^\|\s*指数\s*\|", re.M)
+_INDEX_TABLE_RE = re.compile(r"^[ \t]*\|\s*指数\s*\|", re.M)
 
 
 def _validate_temp_macro_tables(
@@ -580,13 +608,13 @@ def _validate_temp_macro_tables(
         return {"checked": False}
     detail: Dict[str, Any] = {"checked": True}
     if "sentiment_trend" in sections:
-        detail["emotion_table"] = bool(_EMOTION_TABLE_RE.search(sections["sentiment_trend"].body))
+        detail["emotion_table"] = bool(_EMOTION_TABLE_RE.search(sections["sentiment_trend"].body.replace("**", "").replace("__", "")))
         if not detail["emotion_table"]:
             problems.append(
                 "[sentiment_trend] 情绪指标表（首列表头「指标」）缺失——情绪趋势五图按它挂载"
             )
     if "index_trend" in sections:
-        detail["index_table"] = bool(_INDEX_TABLE_RE.search(sections["index_trend"].body))
+        detail["index_table"] = bool(_INDEX_TABLE_RE.search(sections["index_trend"].body.replace("**", "").replace("__", "")))
         if not detail["index_table"]:
             problems.append(
                 "[index_trend] 指数表（首列表头「指数」）缺失——指数 K 线与创业板 PE 图按它挂载"
@@ -613,8 +641,9 @@ def _validate_style_factors(
         return detail
     detail["checked"] = True
     body = "\n".join(
-        sections[key].body for key in ("market_style", "pos_gate", "temp_macro") if key in sections
+        sections[key].body for key in ("market_style", "pos_gate") if key in sections
     )
+    body = body.replace("**", "").replace("__", "")
     detail["table_present"] = bool(_STYLE_TABLE_RE.search(body))
     if not detail["table_present"]:
         problems.append(
@@ -652,8 +681,7 @@ def _forward_sample_size_cited(body: str, sample_n: Any) -> bool:
     sample_patterns = (
         rf"(?<![A-Za-z0-9_])n\s*[=:：]\s*{sample_n}(?!\d)",
         rf"样本(?:量)?\s*(?:为|[=:：])?\s*{sample_n}(?!\d)",
-        rf"历史上\s*{sample_n}\s*次(?:"
-        rf"(?:已完成\s*(?:\+|T\s*\+|未来)?\s*\d+\s*日观察的\s*)?同类日|样本|事件)",
+        rf"历史(?:上)?\s*{sample_n}\s*次",
     )
     return any(re.search(pattern, body, re.IGNORECASE) for pattern in sample_patterns)
 
@@ -678,28 +706,23 @@ def _validate_highlights(
         if key not in sections:
             # 2.x 契约没有这些旧键；缺失即跳过，不报错。
             continue
-        blocks = re.findall(r"==(.+?)==", sections[key].body, re.DOTALL)
+        blocks = re.findall(r"==(.+?)==", _report_body(sections[key].body), re.DOTALL)
         present = any(re.search(label_pattern, block, re.IGNORECASE) for block in blocks)
         detail[key] = present
         if not present:
             problems.append(f"[{key}] required highlighted judgment paragraph is missing")
     # 模块 5 特征分组的 ==一句话判断== 高亮仅适用于含该章的 legacy(1.5.0) 契约。
     if "m5_overlap" in sections or "m5_capacity_up" in sections:
-        m5_match = re.search(
-            r"(?ms)^#\s+4\.\s*特征分组分析\s*$.*?^==.*?一句话判断.*?==\s*$",
-            markdown_text,
-        )
+        anchor = sections.get("m5_capacity_up") or sections["m5_overlap"]
+        chapters = re.split(r"(?m)^(?=#\s+)", _report_body(markdown_text))
+        chapter = next((part for part in chapters if any(
+            heading[2].strip() == anchor.title for heading in _MD_HEADING_RE.finditer(part)
+        )), "")
+        m5_match = any("一句话判断" in block for block in re.findall(r"==(.+?)==", chapter, re.S))
         detail["m5_verdict"] = bool(m5_match)
         if not m5_match:
             problems.append("[m5_verdict] required highlighted judgment paragraph is missing")
     return detail
-
-
-def _numeric_forms(value: float) -> Iterable[str]:
-    for scaled in (value, value * 100, value / 100, value * 10000, value / 10000):
-        for digits in range(5):
-            text = f"{scaled:.{digits}f}"
-            yield _canonical_number(text)
 
 
 def _canonical_number(token: str) -> str:
@@ -713,22 +736,38 @@ def _canonical_number(token: str) -> str:
     return f"{value:.8f}".rstrip("0").rstrip(".")
 
 
-def _evidence_number_forms(payload: Any) -> set[str]:
-    forms: set[str] = set()
-    if isinstance(payload, Mapping):
-        for value in payload.values():
-            forms.update(_evidence_number_forms(value))
-    elif isinstance(payload, list):
-        for value in payload:
-            forms.update(_evidence_number_forms(value))
-    elif isinstance(payload, bool) or payload is None:
-        pass
-    elif isinstance(payload, (int, float)):
-        forms.update(_numeric_forms(float(payload)))
-    elif isinstance(payload, str):
-        for token in _NUMBER_RE.findall(payload):
-            forms.add(_canonical_number(token))
-    return forms
+_EVIDENCE_IDENTIFIER_RE = re.compile(
+    r"https?://\S+|\d{6}\.(?:SH|SZ|BJ)|(?<!\d)\d{4}-\d{2}-\d{2}"
+    r"(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?", re.I
+)
+
+
+def _evidence_number_forms(payload: Any) -> set[float]:
+    values = set()
+
+    def collect(item):
+        if isinstance(item, (int, float)):
+            if not isinstance(item, bool) and math.isfinite(item):
+                values.add(float(item))
+        elif isinstance(item, str):
+            if len(item) == 8 and item.isdigit() and item.startswith(("19", "20")):
+                return
+            cleaned = _EVIDENCE_IDENTIFIER_RE.sub(" ", item)
+            cleaned = _CLOCK_TOKEN_RE.sub(" ", _DATE_TOKEN_RE.sub(" ", cleaned))
+            for token in _NUMBER_RE.findall(cleaned.replace("−", "-")):
+                value = float(token.rstrip("%").replace(",", ""))
+                if math.isfinite(value):
+                    values.add(value)
+        elif isinstance(item, Mapping):
+            for key, child in item.items():
+                if key not in ("trade_date", "ts_code", "date"):
+                    collect(child)
+        elif isinstance(item, (list, tuple)):
+            for child in item:
+                collect(child)
+
+    collect(payload)
+    return values
 
 
 class _NumberProvenance:
@@ -743,26 +782,44 @@ class _NumberProvenance:
         evidence: Mapping[str, Any],
         aux_payloads: Sequence[Tuple[str, Any]] | None = None,
     ) -> None:
-        self.forms = _evidence_number_forms(evidence)
+        values = _evidence_number_forms(evidence)
         self.sources: List[str] = ["evidence"]
         for label, payload in aux_payloads or ():
             forms = _evidence_number_forms(payload)
             if not forms:
                 continue
-            self.forms |= forms
+            values.update(forms)
             self.sources.append(label)
 
+        self.forms = sorted(values)
+
     def __contains__(self, token: str) -> bool:
-        return _canonical_number(token) in self.forms
+        text = token.rstrip("%").replace(",", "").replace("−", "-")
+        try:
+            value = float(text)
+        except ValueError:
+            return False
+        if not math.isfinite(value):
+            return False
+        half = 0.5 * 10 ** -len(text.partition(".")[2])
+        for scale in (1, 100, 0.01, 10000, 0.0001):
+            index = bisect_left(self.forms, value / scale)
+            for candidate in self.forms[max(0, index - 1):index + 1]:
+                distance = abs(candidate * scale - value)
+                if distance <= half + 8 * math.ulp(max(abs(value), 1.0)):
+                    return True
+        return False
 
 
-def discover_aux_payloads(evidence_path: Path) -> List[Tuple[str, Any]]:
+def discover_aux_payloads(evidence_path: Path | None) -> List[Tuple[str, Any]]:
     """Sibling module-context files that also hold script-computed numbers.
 
     Layout is fixed by ``run_daily_panel.py``: ``reports/evidence_YYYYMMDD_utf8.json``
     next to ``reports/module_context_YYYYMMDD/``.  Missing or unreadable files are
     skipped — this widens provenance, it must never become a new way to fail.
     """
+    if evidence_path is None:
+        return []
     match = re.search(r"(\d{8})", evidence_path.name)
     if not match:
         return []
@@ -779,62 +836,57 @@ def discover_aux_payloads(evidence_path: Path) -> List[Tuple[str, Any]]:
     return payloads
 
 
+_DIRECTION_RE = re.compile(r"(?:低于|回撤|下跌|跌)\s*(?:MA\d+\s*)?$", re.I)
+
+
+def _table_readings(markdown_text: str):
+    """Yield the source offset, printed token and whether prose supplies its sign."""
+    for offset, cells in _table_rows(markdown_text):
+        for cell in cells[1:]:
+            cell = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", cell).replace("−", "-")
+            cell = _NAME_NUMBER_RE.sub(" ", _CLOCK_TOKEN_RE.sub(" ", _DATE_TOKEN_RE.sub(" ", cell)))
+            cell = re.sub(r"[+\-]?\d+(?:\.\d+)?%?\s*[~～]\s*[+\-]?\d+(?:\.\d+)?%?", " ", cell)
+            cell = re.sub(r"[<>≤≥~～]=?\s*[+\-]?\d+(?:\.\d+)?%?", " ", cell)
+            cell = re.sub(r"MA\d+", " ", cell, flags=re.I)
+            for match in _NUMBER_RE.finditer(cell):
+                yield offset, match[0], bool(_DIRECTION_RE.search(cell[:match.start()]))
+
+
 def _table_tokens(markdown_text: str) -> set[str]:
-    tokens: set[str] = set()
-    for cells in _table_rows(markdown_text):
-        for cell in cells[1:]:  # first column is a label, stock name or ordinal
-            if _THRESHOLD_RE.search(cell) or re.search(r"[~～]", cell):
-                continue  # methodology/reference thresholds are not daily evidence
-            tokens.update(_NUMBER_RE.findall(cell))
-    return tokens
+    return {token for _, token, _ in _table_readings(markdown_text)}
 
 
-def _derived_only_tokens(
-    markdown_text: str,
-    sections: Mapping[str, "MarkdownSection"],
-) -> set[str]:
-    """Tokens that live *only* in a model-built aggregate table (3.1 today).
-
-    A value repeated outside that section is a claim like any other and stays
-    hard-judged; the carve-out covers just the medians the model had to compute.
-    """
-    bodies = [sections[key].body for key in _DERIVED_AGGREGATE_SECTIONS if key in sections]
-    if not bodies:
-        # 2.x 契约里「风险类型归纳」是亏钱效应章下的小节、不入契约，按标题找回它的正文，
-        # 否则模板承诺的「分组中位数按软告警放行」在 2.x 报告上永远落空。
-        bodies = [match.group(1).strip() for match in _DERIVED_AGGREGATE_SUBSECTION_RE.finditer(markdown_text)]
-    derived: set[str] = set()
-    for body in bodies:
-        if not body:
-            continue
-        elsewhere = {
-            _canonical_number(token)
-            for token in _table_tokens(markdown_text.replace(body, "", 1))
-        }
-        derived |= {
-            token for token in _table_tokens(body)
-            if _canonical_number(token) not in elsewhere
-        }
-    return derived
+def _derived_only_tokens(markdown_text, sections, readings=None) -> set[str]:
+    markdown_text = _report_body(markdown_text)
+    ranges = []
+    for key in _DERIVED_AGGREGATE_SECTIONS:
+        if key in sections and sections[key].body:
+            body = sections[key].body
+            start = markdown_text.find(body)
+            if start >= 0:
+                ranges.append((start, start + len(body)))
+    if not ranges:
+        ranges = [m.span(1) for m in _DERIVED_AGGREGATE_SUBSECTION_RE.finditer(markdown_text)]
+    inside, outside = set(), set()
+    for offset, token, _ in readings if readings is not None else _table_readings(markdown_text):
+        if any(start <= offset < end for start, end in ranges):
+            inside.add(token)
+        else:
+            outside.add(_canonical_number(token))
+    return {token for token in inside if _canonical_number(token) not in outside}
 
 
-def _table_rows(markdown_text: str) -> List[List[str]]:
-    rows: List[List[str]] = []
+def _table_rows(markdown_text: str):
     in_table = False
-    header_seen = False
-    for line in markdown_text.splitlines():
-        if line.lstrip().startswith("|"):
-            if _TABLE_SEPARATOR_RE.match(line):
-                in_table = True
-                header_seen = True
-                continue
-            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-            if in_table and header_seen:
-                rows.append(cells)
-            continue
-        in_table = False
-        header_seen = False
-    return rows
+    offset = 0
+    for line in _report_body(markdown_text).splitlines(keepends=True):
+        if not line.lstrip().startswith("|"):
+            in_table = False
+        elif _TABLE_SEPARATOR_RE.fullmatch(line.strip()):
+            in_table = True
+        elif in_table:
+            yield offset, [cell.strip() for cell in line.strip().strip("|").split("|")]
+        offset += len(line)
 
 
 def _validate_table_numbers(
@@ -844,8 +896,12 @@ def _validate_table_numbers(
     warnings: List[Dict[str, Any]],
     provenance: "_NumberProvenance | None" = None,
     derived_only_tokens: Iterable[str] = (),
+    readings=None,
 ) -> Dict[str, Any]:
-    unique_tokens = sorted(_table_tokens(markdown_text))
+    directed, plain = set(), set()
+    for _, token, directional in readings if readings is not None else _table_readings(markdown_text):
+        (directed if directional else plain).add(token)
+    unique_tokens = sorted(directed | plain)
     complete = _NUMERIC_EVIDENCE_KEYS.issubset(evidence.keys())
     if not complete:
         missing = sorted(_NUMERIC_EVIDENCE_KEYS - set(evidence.keys()))
@@ -863,7 +919,8 @@ def _validate_table_numbers(
     if provenance is None:
         provenance = _NumberProvenance(evidence)
     derived_set = set(derived_only_tokens)
-    absent = [token for token in unique_tokens if token not in provenance]
+    absent = [token for token in unique_tokens if token not in provenance
+              and not (token in directed and token not in plain and "-" + token in provenance)]
     derived = [token for token in absent if token in derived_set]
     unmatched = [token for token in absent if token not in derived_set]
     if derived:
@@ -891,13 +948,9 @@ def _validate_table_numbers(
 
 def _strip_structural_blocks(markdown_text: str) -> str:
     """Drop frontmatter, tables, headings and fenced code before segmenting."""
-    text = re.sub(r"\A---\n.*?\n---\n", "", markdown_text, count=1, flags=re.DOTALL)
-    text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
     lines = [
-        line
-        for line in text.splitlines()
-        if not line.lstrip().startswith(("|", "#"))
-        and not _TABLE_SEPARATOR_RE.match(line)
+        "" if line.lstrip().startswith(("|", "#")) or _TABLE_SEPARATOR_RE.match(line) else line
+        for line in _report_body(markdown_text).splitlines()
     ]
     return "\n".join(lines)
 
@@ -939,7 +992,8 @@ def _paragraph_kind(paragraph: str) -> str:
 
 def _reading_tokens(paragraph: str) -> List[str]:
     """Numbers that carry a reading — window labels and timestamps stripped."""
-    text = _DATE_TOKEN_RE.sub(" ", paragraph)
+    text = _DATE_TOKEN_RE.sub(" ", paragraph.replace("−", "-"))
+    text = re.sub(r"MA\d+", " ", text, flags=re.I)
     text = _CLOCK_TOKEN_RE.sub(" ", text)
     text = _NAME_NUMBER_RE.sub(" ", text)
     text = _WINDOW_TOKEN_RE.sub(" ", text)
@@ -982,6 +1036,8 @@ def _paragraph_warnings(
         absent = sorted({
             token for token in numbers
             if token not in provenance
+            and not ("-" + token in provenance and re.search(
+                r"(?:低于|回撤|下跌|跌)\s*(?:MA\d+\s*)?" + re.escape(token), paragraph, re.I))
             and _canonical_number(token) not in table_token_set
         })
         if absent:
@@ -1054,14 +1110,14 @@ INDUSTRY_SWING_CONTRACT = SectionContract(
 )
 
 
-def select_contract(markdown_text: str, legacy: SectionContract) -> SectionContract:
+def select_contract(markdown_text: str, legacy: SectionContract | None) -> SectionContract | None:
     """按章节指纹在 legacy(1.5.0) 与 产业趋势波段(2.x) 之间选型。
 
     2.x 报告含「环境与仓位总闸门」「产业趋势主线总览」这类独有章节；legacy 报告含
     「情绪趋势」「特征分组」等旧章节。指纹命中谁就用谁，都不命中回退 legacy
     （回退后按 legacy 必选节报错，错误信息会列出缺失的 legacy 章节）。
     """
-    if re.search(r"环境与仓位总闸门|产业趋势主线总览", markdown_text):
+    if re.search(r"(?m)^#{1,6}[ \t]+[^\n]*(?:环境与仓位总闸门|产业趋势主线总览)", _report_body(markdown_text)):
         return INDUSTRY_SWING_CONTRACT
     return legacy
 
@@ -1087,11 +1143,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             aux_payloads.append((path.name, json.loads(path.read_text(encoding="utf-8"))))
         # The renderer owns the canonical legacy(1.5.0) SectionContract.  Importing
         # it prevents a second 1.5.0 declaration from drifting independently.
-        from render_report_html import DMS_CONTRACT as LEGACY_CONTRACT
-
-        contract = select_contract(args.input.read_text(encoding="utf-8"), LEGACY_CONTRACT)
+        markdown_text = args.input.read_text(encoding="utf-8")
+        contract = select_contract(markdown_text, None)
+        if contract is None:
+            from render_report_html import DMS_CONTRACT as contract
         audit = validate_dms_content(
-            args.input.read_text(encoding="utf-8"), evidence, contract, aux_payloads
+            markdown_text, evidence, contract, aux_payloads
         )
     except Exception as exc:  # noqa: BLE001 - deterministic validator boundary
         print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False))

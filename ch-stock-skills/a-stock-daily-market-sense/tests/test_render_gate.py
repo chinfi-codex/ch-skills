@@ -541,7 +541,8 @@ class RenderGateTest(unittest.TestCase):
         from playwright.sync_api import sync_playwright
 
         with sync_playwright() as pw:
-            browser = pw.chromium.launch()
+            from html_report.render_check import _browser_launch_options
+            browser = pw.chromium.launch(**_browser_launch_options())
             try:
                 page = browser.new_page()
                 page.goto(dual.as_uri())

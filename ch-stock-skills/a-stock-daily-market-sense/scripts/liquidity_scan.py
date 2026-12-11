@@ -24,6 +24,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 import argparse
 import json
 import math
@@ -61,28 +62,31 @@ def compute_liquidity(daily: pd.DataFrame, basic: pd.DataFrame, asof: str) -> pd
     daily 需含 ts_code/trade_date/pct_chg/amount；basic 需含 ts_code/trade_date/
     turnover_rate/total_mv。trade_date 统一成 YYYYMMDD 字符串。
     """
-    d = daily.copy()
-    d["trade_date"] = d["trade_date"].astype(str).str.replace("-", "")
-    b = basic.copy()
-    b["trade_date"] = b["trade_date"].astype(str).str.replace("-", "")
-    df = d.merge(b[["ts_code", "trade_date", "turnover_rate", "total_mv"]], on=["ts_code", "trade_date"], how="left")
+    def normalized(frame):
+        dates = frame["trade_date"]
+        if not dates.empty and (not isinstance(dates.iloc[0], str) or
+                                not dates.str.fullmatch(r"\d{8}", na=False).all()):
+            return frame.assign(trade_date=pd.to_datetime(dates).dt.strftime("%Y%m%d"))
+        return frame
+
+    df = normalized(daily).merge(normalized(basic)[["ts_code", "trade_date", "turnover_rate", "total_mv"]],
+                                 on=["ts_code", "trade_date"], how="left")
     for col in ("pct_chg", "amount", "turnover_rate", "total_mv"):
         df[col] = pd.to_numeric(df[col], errors="coerce")
     df = df.sort_values(["ts_code", "trade_date"])
-    g = df.groupby("ts_code", group_keys=False)
-    df["amount_base"] = g["amount"].transform(lambda s: s.shift(1).rolling(BASE_WINDOW, min_periods=BASE_MIN_OBS).mean())
-    df["turnover_base"] = g["turnover_rate"].transform(
-        lambda s: s.shift(1).rolling(BASE_WINDOW, min_periods=BASE_MIN_OBS).mean()
-    )
-    df["amount_ratio_20d"] = df["amount"] / df["amount_base"].where(df["amount_base"] > 0)
-    df["turnover_ratio_20d"] = df["turnover_rate"] / df["turnover_base"].where(df["turnover_base"] > 0)
+    groups = df["ts_code"]
+    shifted = df.groupby(groups)[["amount", "turnover_rate"]].shift()
+    bases = shifted.groupby(groups).rolling(BASE_WINDOW, min_periods=BASE_MIN_OBS).mean().droplevel(0)
+    for column, label in (("amount", "amount"), ("turnover_rate", "turnover")):
+        df[label + "_base"] = bases[column]
+        df[label + "_ratio_20d"] = df[column] / bases[column].where(bases[column] > 0)
     df["heavy_day"] = df["amount_ratio_20d"].gt(HEAVY_DAY_RATIO)
-    g = df.groupby("ts_code", group_keys=False)
-    df["heavy_days_5"] = g["heavy_day"].transform(lambda s: s.rolling(5, min_periods=1).sum())
-    # 5 日涨幅用 pct_chg 连乘，避开除权缺口（stock_daily 是未复权价）
-    df["ret_5d"] = g["pct_chg"].transform(
-        lambda s: ((1 + s / 100.0).rolling(5, min_periods=5).apply(lambda x: x.prod(), raw=True) - 1) * 100.0
-    )
+    df["heavy_days_5"] = df["heavy_day"].groupby(groups).rolling(5, min_periods=1).sum().droplevel(0)
+    growth = 1 + df["pct_chg"] / 100
+    product = growth.copy()
+    for lag in range(1, 5):
+        product *= growth.groupby(groups).shift(lag)
+    df["ret_5d"] = (product - 1) * 100
     today = df.loc[df["trade_date"] == asof].copy()
     today = today.dropna(subset=["amount_ratio_20d"])
     today["total_mv_100m_yuan"] = today["total_mv"] / YI_FROM_WAN
@@ -91,10 +95,10 @@ def compute_liquidity(daily: pd.DataFrame, basic: pd.DataFrame, asof: str) -> pd
 
 
 def apply_thresholds(today: pd.DataFrame) -> pd.DataFrame:
-    small = today["total_mv_100m_yuan"] < SMALL_CAP_MAX_100M
+    small = today["total_mv_100m_yuan"].between(0, SMALL_CAP_MAX_100M, inclusive="neither")
     surge = today["amount_ratio_20d"].ge(AMOUNT_RATIO_MIN) | today["turnover_ratio_20d"].ge(TURNOVER_RATIO_MIN)
     sustained = today["heavy_days_5"].ge(HEAVY_DAYS_MIN)
-    return today.loc[small & surge & sustained].sort_values("amount_ratio_20d", ascending=False)
+    return today.loc[small & surge & sustained].sort_values(["amount_ratio_20d", "ts_code"], ascending=[False, True])
 
 
 def membership_index(mapping: Any) -> Dict[str, Dict[str, Any]]:
@@ -166,27 +170,40 @@ def build_scan(today: pd.DataFrame, names: Dict[str, str], mapping: Any, asof: s
 # 取数（PG）
 # ---------------------------------------------------------------------------
 def load_frames(conn, asof: str):
+    from db_core import placeholder, table_exists
+
+    ph = placeholder()
     asof_date = datetime.strptime(asof, "%Y%m%d").date()
-    with conn.cursor() as cur:
-        cur.execute(
-            "SELECT DISTINCT trade_date FROM stock_daily WHERE trade_date <= %s ORDER BY trade_date DESC LIMIT %s",
-            (asof_date, LOOKBACK_DAYS),
-        )
-        days = sorted(row[0] for row in cur.fetchall())
-    if not days or days[-1] != asof_date:
+    with closing(conn.cursor()) as cur:
+        days = []
+        if table_exists(conn, "stock_trade_cal"):
+            cur.execute(
+                f"SELECT cal_date FROM stock_trade_cal WHERE is_open = 1 AND cal_date <= {ph} "
+                f"ORDER BY cal_date DESC LIMIT {ph}", (asof_date, LOOKBACK_DAYS))
+            days = sorted(row[0] for row in cur.fetchall())
+        if not days:
+            cur.execute(
+                f"SELECT DISTINCT trade_date FROM stock_daily WHERE trade_date <= {ph} "
+                f"ORDER BY trade_date DESC LIMIT {ph}", (asof_date, LOOKBACK_DAYS))
+            days = sorted(row[0] for row in cur.fetchall())
+        cur.execute(f"SELECT 1 FROM stock_daily WHERE trade_date = {ph} LIMIT 1", (asof_date,))
+        present = cur.fetchone()
+    if not days or str(days[-1]).replace("-", "") != asof or not present:
         raise RuntimeError(f"stock_daily has no rows on {asof}; run daily.build-evidence first")
     start = days[0]
     daily = pd.read_sql(
-        "SELECT ts_code, trade_date, pct_chg, amount FROM stock_daily WHERE trade_date BETWEEN %s AND %s",
+        f"SELECT ts_code, trade_date, pct_chg, amount FROM stock_daily WHERE trade_date BETWEEN {ph} AND {ph}",
         conn, params=(start, asof_date),
     )
     basic = pd.read_sql(
-        "SELECT ts_code, trade_date, turnover_rate, total_mv FROM stock_daily_basic WHERE trade_date BETWEEN %s AND %s",
+        f"SELECT ts_code, trade_date, turnover_rate, total_mv FROM stock_daily_basic WHERE trade_date BETWEEN {ph} AND {ph}",
         conn, params=(start, asof_date),
     )
     names = pd.read_sql("SELECT ts_code, name FROM stock_basic", conn)
     for frame in (daily, basic):
         frame["trade_date"] = pd.to_datetime(frame["trade_date"]).dt.strftime("%Y%m%d")
+    if not (basic["trade_date"] == asof).any():
+        raise RuntimeError(f"stock_daily_basic has no rows on {asof}")
     return daily, basic, dict(zip(names["ts_code"], names["name"])), len(days)
 
 
@@ -206,6 +223,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
     asof = args.asof.replace("-", "")
     mapping = json.loads(args.mapping.read_text(encoding="utf-8")) if args.mapping else None
+
+    if any(t.get("stars") is None for t in (mapping or {}).get("themes", [])):
+        parser.error("主题映射尚未锁星")
 
     from db_core import get_connection
 

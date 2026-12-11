@@ -240,7 +240,7 @@ def build_theme_group_stats(context: Any, mapping: Any) -> dict[str, Any]:
     output_themes: list[dict[str, Any]] = []
     for theme in themes:
         theme_stats = _stats(theme["members"], by_code, money_pool_amount, None)
-        parent_amount = theme_stats["total_amount_100m_yuan"]
+        parent_amount = sum(by_code[code]["amount_100m_yuan"] or 0.0 for code in theme["members"])
         output_sublines = []
         for subline in theme["sublines"]:
             output_sublines.append(

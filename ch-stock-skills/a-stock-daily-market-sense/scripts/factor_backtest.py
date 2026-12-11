@@ -25,6 +25,7 @@
 """
 from __future__ import annotations
 
+from datetime import datetime
 import argparse
 import hashlib
 import json
@@ -141,8 +142,24 @@ def backfill_daily_basic(signal_days: List[str], max_workers: int = 4,
 # ----------------------------------------------------------------------------
 # 信号回放：折扣启动（复用生产函数 build_discount_relaunch_samples）
 # ----------------------------------------------------------------------------
-def replay_discount_relaunch(args: argparse.Namespace) -> Tuple[pd.DataFrame, Dict[str, Any]]:
-    calendar = load_calendar()
+def _history_features(universe, calendar, days, lookback, history):
+    start = calendar[max(0, calendar.index(days[0]) - lookback)]
+    end = calendar[min(len(calendar) - 1, calendar.index(days[-1]) + max(HORIZONS))]
+    prices = load_daily(universe, start, end).merge(load_adj(universe, start, end),
+                                                    on=["ts_code", "trade_date"], how="left")
+    prices = prices.sort_values(["ts_code", "trade_date"])
+    prices["adj_factor"] = pd.to_numeric(prices["adj_factor"], errors="coerce")
+    prices["adj_factor"] = prices.groupby("ts_code")["adj_factor"].ffill()
+    if history is not None:
+        history["px"] = prices
+    adjusted = prices.loc[prices.trade_date <= days[-1]].copy()
+    for col in ("open", "high", "low", "close"):
+        adjusted[col] = pd.to_numeric(adjusted[col], errors="coerce") * adjusted["adj_factor"]
+    return add_numeric_features(adjusted)
+
+
+def replay_discount_relaunch(args: argparse.Namespace, calendar=None, history=None) -> Tuple[pd.DataFrame, Dict[str, Any]]:
+    calendar = load_calendar() if calendar is None else calendar
     if len(calendar) <= args.lookback + 1:
         raise SystemExit(f"日历不足：仅 {len(calendar)} 个交易日 < lookback {args.lookback}")
 
@@ -167,16 +184,13 @@ def replay_discount_relaunch(args: argparse.Namespace) -> Tuple[pd.DataFrame, Di
     db_sig = load_daily_basic(signal_days)
     if db_sig.empty:
         raise SystemExit("daily_basic 在信号窗口内为空——需要先回补（去掉 --skip-backfill）")
-    mv_map = {(r.ts_code, r.trade_date): r.total_mv for r in db_sig.itertuples()}
 
     # 廉价闸门：在信号日上找候选 (个股, 日)。用 daily 的 pct_chg/amount + daily_basic 的 total_mv。
-    daily_sig = load_daily()  # 全市场，随后只在信号日上过闸
-    daily_sig = daily_sig[daily_sig["trade_date"].isin(set(signal_days))].copy()
+    daily_sig = load_daily(start_date=signal_days[0], end_date=signal_days[-1],
+                           cols=["ts_code", "trade_date", "pct_chg", "amount"])
+    daily_sig = daily_sig.merge(db_sig[["ts_code", "trade_date", "total_mv"]], on=["ts_code", "trade_date"])
     daily_sig["pct_chg"] = pd.to_numeric(daily_sig["pct_chg"], errors="coerce")
     daily_sig["amount"] = pd.to_numeric(daily_sig["amount"], errors="coerce")
-    daily_sig["total_mv"] = [
-        mv_map.get((r.ts_code, r.trade_date)) for r in daily_sig.itertuples()
-    ]
     daily_sig["total_mv"] = pd.to_numeric(daily_sig["total_mv"], errors="coerce")
     daily_sig["market"] = daily_sig["ts_code"].map(market_map).fillna("")
     daily_sig["name"] = daily_sig["ts_code"].map(name_map).fillna("")
@@ -198,44 +212,29 @@ def replay_discount_relaunch(args: argparse.Namespace) -> Tuple[pd.DataFrame, Di
         "daily_basic_backfill_error": backfill_err,
     }
     if gate.empty:
+        meta.update(n_signals=0, n_unique_stocks=0)
         return pd.DataFrame(), meta
 
     universe = sorted(gate["ts_code"].unique().tolist())
     meta["n_gate_universe"] = len(universe)
 
     # 候选股全历史 → 生产口径数值特征。
-    daily_u = load_daily(universe)
-    feats = add_numeric_features(daily_u)
-    feats["trade_date"] = feats["trade_date"].astype(str)
-
-    # 逐信号日复用 build_discount_relaunch_samples（与线上完全一致）。
-    db_idx = db_sig.set_index(["ts_code", "trade_date"])
+    # The monthly MA needs ten monthly closes even for shorter discount windows.
+    history_lookback = max(args.lookback, 250)
+    feats = _history_features(universe, calendar, signal_days, history_lookback, history)
+    panel_by_day = gate[["ts_code", "trade_date", "name", "market"]].merge(
+        feats, on=["ts_code", "trade_date"]).merge(db_sig, on=["ts_code", "trade_date"], how="left").groupby("trade_date")
+    feats_by_code = {tc: frame.set_index("trade_date", drop=False)
+                     for tc, frame in feats.groupby("ts_code")}
     signals: List[Dict[str, Any]] = []
-    for day, cands in gate.groupby("trade_date"):
-        cand_codes = set(cands["ts_code"].tolist())
-        feat_hist = feats[feats["ts_code"].isin(cand_codes)]
+    for day, panel_day in panel_by_day:
+        feat_hist = pd.concat([feats_by_code[tc].loc[:day] for tc in panel_day.ts_code.unique()])
+        feat_hist = feat_hist.reset_index(drop=True)
         disc = attach_discount_after_high(feat_hist, day, args.lookback)
         if not disc:
             continue
-        panel_day = feats[(feats["trade_date"] == day) & (feats["ts_code"].isin(cand_codes))].copy()
-        if panel_day.empty:
-            continue
-        # 附 daily_basic（信号日）+ 名称/板块 + 折扣证据列。
-        for col in ("total_mv", "circ_mv", "turnover_rate", "volume_ratio"):
-            panel_day[col] = [
-                db_idx[col].get((r.ts_code, day)) if (r.ts_code, day) in db_idx.index else None
-                for r in panel_day.itertuples()
-            ]
-        panel_day["name"] = panel_day["ts_code"].map(name_map).fillna("")
-        panel_day["market"] = panel_day["ts_code"].map(market_map).fillna("")
-        for dcol in (
-            "prev_high_close", "prev_high_date", "post_low", "post_low_date",
-            "low_to_target_days", "discount_after_high", "close_vs_prev_high",
-            "monthly_ma10", "monthly_above_ma10",
-        ):
-            panel_day[dcol] = panel_day["ts_code"].map(
-                lambda tc: disc.get(str(tc), {}).get(dcol)
-            )
+        discount = pd.DataFrame.from_dict(disc, orient="index").rename_axis("ts_code")
+        panel_day = panel_day.merge(discount, on="ts_code", how="left")
         grp = build_discount_relaunch_samples(
             panel_day,
             market_cap_threshold_100m_yuan=args.market_cap,
@@ -263,10 +262,10 @@ def replay_discount_relaunch(args: argparse.Namespace) -> Tuple[pd.DataFrame, Di
 # ----------------------------------------------------------------------------
 # 信号回放：自定义分组（单日特征阈值 filter spec）
 # ----------------------------------------------------------------------------
-_PRICE_COLS = {"pct_chg", "amount_100m", "close", "open", "ret_5d", "ret_20d"}
+_PRICE_COLS = {"pct_chg", "amount_100m", "close", "open"}
 
 
-def replay_custom(args: argparse.Namespace) -> Tuple[pd.DataFrame, Dict[str, Any]]:
+def replay_custom(args: argparse.Namespace, calendar=None, history=None) -> Tuple[pd.DataFrame, Dict[str, Any]]:
     """按用户给的 filter spec（单日特征阈值条件）历史回放任意分组。
 
     spec JSON 例：
@@ -286,7 +285,7 @@ def replay_custom(args: argparse.Namespace) -> Tuple[pd.DataFrame, Dict[str, Any
     exclude_st = bool(spec.get("exclude_st", True))
     exclude_bj = bool(spec.get("exclude_bj", True))
 
-    calendar = load_calendar()
+    calendar = load_calendar() if calendar is None else calendar
     feasible = calendar[warmup:] if warmup < len(calendar) else []
     if not feasible:
         raise SystemExit(f"warmup={warmup} ≥ 日历长度 {len(calendar)}")
@@ -307,8 +306,10 @@ def replay_custom(args: argparse.Namespace) -> Tuple[pd.DataFrame, Dict[str, Any
     market_map = dict(zip(basic_names["ts_code"], basic_names["market"].fillna("")))
 
     # 廉价预筛：用价量条件压缩个股宇宙（无价量条件则退化为全市场，给出提示）。
-    daily_sig = load_daily()
-    daily_sig = daily_sig[daily_sig["trade_date"].isin(set(signal_days))].copy()
+    gate_cols = ["ts_code", "trade_date", "pct_chg", "amount"]
+    gate_cols.extend(col for col in ("open", "close") if any(c[0] == col for c in conds))
+    daily_sig = load_daily(start_date=signal_days[0], end_date=signal_days[-1], cols=gate_cols)
+    daily_sig = daily_sig[daily_sig.trade_date.isin(signal_days)]
     daily_sig["amount_100m"] = pd.to_numeric(daily_sig["amount"], errors="coerce") / 1e5
     daily_sig["pct_chg"] = pd.to_numeric(daily_sig["pct_chg"], errors="coerce")
     daily_sig["name"] = daily_sig["ts_code"].map(name_map).fillna("")
@@ -334,63 +335,38 @@ def replay_custom(args: argparse.Namespace) -> Tuple[pd.DataFrame, Dict[str, Any
         "prefilter_note": "无价量预筛条件，全市场计算" if not price_conds else None,
     }
     if gate.empty:
+        meta.update(n_signals=0, n_unique_stocks=0)
         return pd.DataFrame(), meta
 
     universe = sorted(gate["ts_code"].unique().tolist())
     meta["n_gate_universe"] = len(universe)
-    feats = add_numeric_features(load_daily(universe))
-    feats["trade_date"] = feats["trade_date"].astype(str)
-    db_sig = load_daily_basic(signal_days)
-    db_idx = db_sig.set_index(["ts_code", "trade_date"]) if not db_sig.empty else None
-
-    non_price = [c for c in conds if c[0] not in _PRICE_COLS]
-    signals: List[Dict[str, Any]] = []
-    for day, cands in gate.groupby("trade_date"):
-        cand_codes = set(cands["ts_code"].tolist())
-        panel = feats[(feats["trade_date"] == day) & (feats["ts_code"].isin(cand_codes))].copy()
-        if panel.empty:
+    feats = _history_features(universe, calendar, signal_days, warmup, history)
+    keys = ["ts_code", "trade_date"]
+    panel = gate[keys + ["name"]].merge(feats, on=keys).merge(load_daily_basic(signal_days), on=keys, how="left")
+    panel["total_mv_100m_yuan"] = pd.to_numeric(panel["total_mv"], errors="coerce") / 1e4
+    panel["amount_100m"] = pd.to_numeric(panel["amount"], errors="coerce") / 1e5
+    mask = pd.Series(True, index=panel.index)
+    for col, op, val in conds:
+        if col in _PRICE_COLS:
             continue
-        for col in ("total_mv", "circ_mv", "turnover_rate", "volume_ratio"):
-            panel[col] = [
-                (db_idx[col].get((r.ts_code, day)) if (db_idx is not None and (r.ts_code, day) in db_idx.index) else None)
-                for r in panel.itertuples()
-            ]
-        panel["total_mv_100m_yuan"] = pd.to_numeric(panel["total_mv"], errors="coerce") / 1e4
-        panel["amount_100m"] = pd.to_numeric(panel["amount"], errors="coerce") / 1e5
-        m = pd.Series(True, index=panel.index)
-        for col, op, val in non_price:
-            if col not in panel.columns:
-                raise SystemExit(f"spec 条件列不存在：{col}")
-            m &= _apply_cond(panel[col], op, val)
-        sel = panel[m]
-        for r in sel.itertuples():
-            signals.append({
-                "ts_code": r.ts_code, "name": name_map.get(r.ts_code, ""), "signal_date": day,
-                "pct_chg": _f(getattr(r, "pct_chg", None)),
-                "total_mv_100m_yuan": _f(getattr(r, "total_mv_100m_yuan", None)),
-                "amount_100m": _f(getattr(r, "amount_100m", None)),
-                "turnover_rate": _f(getattr(r, "turnover_rate", None)),
-                "volume_ratio": _f(getattr(r, "volume_ratio", None)),
-                "close_position_120d": _f(getattr(r, "close_position_120d", None)),
-                "drawdown_120_high": _f(getattr(r, "drawdown_120_high", None)),
-                "pre_ret_5d": _f(getattr(r, "pre_ret_5d", None)),
-                "amount_vs_prev5_ratio": _f(getattr(r, "amount_vs_prev5_ratio", None)),
-                "ret_5d": _f(getattr(r, "ret_5d", None)),
-                "ret_20d": _f(getattr(r, "ret_20d", None)),
-            })
-
-    sig_df = pd.DataFrame(signals)
+        if col not in panel:
+            raise SystemExit(f"spec 条件列不存在：{col}")
+        mask &= _apply_cond(panel[col], op, val)
+    columns = ["ts_code", "name", "trade_date", "pct_chg", "total_mv_100m_yuan", "amount_100m",
+               "turnover_rate", "volume_ratio", "close_position_120d", "drawdown_120_high",
+               "pre_ret_5d", "amount_vs_prev5_ratio", "ret_5d", "ret_20d"]
+    sig_df = panel.loc[mask, columns].rename(columns={"trade_date": "signal_date"})
     meta["n_signals"] = int(len(sig_df))
     meta["n_unique_stocks"] = int(sig_df["ts_code"].nunique()) if not sig_df.empty else 0
     return sig_df, meta
 
 
-def replay(args: argparse.Namespace) -> Tuple[pd.DataFrame, Dict[str, Any]]:
+def replay(args: argparse.Namespace, calendar=None, history=None) -> Tuple[pd.DataFrame, Dict[str, Any]]:
     if args.group == "custom":
         if not args.spec:
             raise SystemExit("--group custom 需要 --spec FILE")
-        return replay_custom(args)
-    return replay_discount_relaunch(args)
+        return replay_custom(args, calendar, history)
+    return replay_discount_relaunch(args, calendar, history)
 
 
 # HORIZONS 与 compute_forward_returns 已移至 returns_core（见文件顶部 import）。
@@ -439,7 +415,6 @@ FACTOR_BINS = {
 def factor_layers(df: pd.DataFrame, obj_col: str, abs_col: str,
                   extra_bins: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
-    base = df[obj_col].dropna()
     bins_map = {**FACTOR_BINS, **(extra_bins or {})}
     for fac, (bins, labels) in bins_map.items():
         if fac not in df.columns:
@@ -447,7 +422,7 @@ def factor_layers(df: pd.DataFrame, obj_col: str, abs_col: str,
         sub = df.dropna(subset=[fac, obj_col]).copy()
         if sub.empty:
             continue
-        sub["_b"] = pd.cut(pd.to_numeric(sub[fac], errors="coerce"), bins=bins, labels=labels)
+        sub["_b"] = pd.cut(pd.to_numeric(sub[fac], errors="coerce"), bins=bins, labels=labels, include_lowest=True)
         layers = []
         means = []
         for lab in labels:
@@ -529,7 +504,7 @@ def overlay_singles(df: pd.DataFrame, obj_col: str, abs_col: str,
     extra_bins 里的 provider 因子用 min_n_extra（更高，压多重检验）；不传时行为与核心 9 因子完全一致。
     """
     dates = sorted(df["signal_date"].dropna().unique().tolist())
-    split = dates[len(dates) // 2] if dates else None
+    split = dates[(len(dates) - 1) // 2] if dates else None
     out: List[Dict[str, Any]] = []
     bins_map = {**FACTOR_BINS, **(extra_bins or {})}
     extra_keys = set(extra_bins or {})
@@ -543,7 +518,7 @@ def overlay_singles(df: pd.DataFrame, obj_col: str, abs_col: str,
                                   obj_col, abs_col, mn, base_obj, split, mask_key=(fac, op, edge))
                 if st:
                     out.append(st)
-    out.sort(key=lambda c: (c["delta_vs_base"] is not None, c["delta_vs_base"] or -1e9), reverse=True)
+    out.sort(key=lambda c: (-(c["delta_vs_base"] if c["delta_vs_base"] is not None else -float("inf")), c["condition"]))
     return out, split
 
 
@@ -579,7 +554,7 @@ def overlay_pairs(df: pd.DataFrame, singles: List[Dict[str, Any]], obj_col: str,
             if st:
                 st["_mask_keys"] = [a["_mask_key"], b["_mask_key"]]
                 out.append(st)
-    out.sort(key=lambda c: (c["delta_vs_base"] is not None, c["delta_vs_base"] or -1e9), reverse=True)
+    out.sort(key=lambda c: (-(c["delta_vs_base"] if c["delta_vs_base"] is not None else -float("inf")), c["condition"]))
     return out
 
 
@@ -671,11 +646,18 @@ def run_mining(args: argparse.Namespace) -> Dict[str, Any]:
 
     返回 dict：evidence / detail(None if empty) / group_key / asof / obj_col / sig_df / empty。
     """
+    for key in ("start", "end", "asof"):
+        value = getattr(args, key, None)
+        if value:
+            if not re.fullmatch(r"\d{8}|\d{4}-\d{2}-\d{2}", value):
+                raise ValueError(f"Invalid {key}: {value}")
+            setattr(args, key, datetime.strptime(value.replace("-", ""), "%Y%m%d").strftime("%Y%m%d"))
     if getattr(args, "asof", None) and not getattr(args, "end", None):
         args.end = args.asof
 
     calendar = load_calendar()
-    sig_df, meta = replay(args)
+    history = {}
+    sig_df, meta = replay(args, calendar, history)
     asof = args.end or calendar[-1]
     group_label = meta.get("group_label", args.group)
     group_key = args.group if args.group != "custom" else (
@@ -721,7 +703,7 @@ def run_mining(args: argparse.Namespace) -> Dict[str, Any]:
         return {"evidence": evidence, "detail": None, "group_key": group_key,
                 "asof": asof, "obj_col": obj_col, "sig_df": sig_df, "empty": True}
 
-    sig_df = compute_forward_returns(sig_df, calendar)
+    sig_df = compute_forward_returns(sig_df, calendar, px=history["px"])
 
     # 跨技能因子（v1）：附 forecast/theme 派生列（as-of 防泄漏），覆盖足够才进叠加网格。
     import factor_providers as fp
@@ -730,8 +712,12 @@ def run_mining(args: argparse.Namespace) -> Dict[str, Any]:
                              if factor_coverage.get(k, {}).get("enters_overlay")}
     prov_min_n = max(args.min_n, 25)  # provider 因子叠加门槛更高，压多重检验
 
+    for col in (obj_col, abs_col):
+        if col not in sig_df:
+            sig_df[col] = np.nan
     base_cells = base_six_cells(sig_df)
-    base_obj = base_cells.get(f"{args.entry}_T+{args.horizon}", {}).get("rel_mean")
+    base_s = sig_df.get(obj_col, pd.Series(dtype=float)).dropna()
+    base_obj = float(base_s.mean()) if len(base_s) else None
     layers = factor_layers(sig_df, obj_col, abs_col, extra_bins=fp.PROVIDER_BINS)
     singles, split = overlay_singles(sig_df, obj_col, abs_col, args.min_n, base_obj,
                                      extra_bins=overlay_provider_bins, min_n_extra=prov_min_n)
@@ -744,7 +730,7 @@ def run_mining(args: argparse.Namespace) -> Dict[str, Any]:
     keep_cols = ["ts_code", "name", "signal_date", "board", "benchmark"] + SIGNAL_FACTOR_COLS + \
         [f"{p}_{k}" for p in ("ro", "rc", "relo", "relc") for k in HORIZONS]
     keep_cols = [c for c in keep_cols if c in sig_df.columns]
-    signals_out = sig_df[keep_cols].replace({np.nan: None}).to_dict(orient="records")
+    signals_out = sig_df[keep_cols].replace([np.nan, np.inf, -np.inf], None).to_dict(orient="records")
 
     evidence["base_cells"] = base_cells
     evidence["factor_layers"] = layers
@@ -809,13 +795,14 @@ def _write(evidence: Dict[str, Any], args: argparse.Namespace, group_key: str, a
            detail: Optional[Dict[str, Any]] = None) -> str:
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
     out = Path(args.out) if args.out else REPORTS_DIR / f"factor_mining_{group_key}_{asof}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
     if detail is not None:
         detail_path = out.with_name(out.stem + "_detail.json")
-        detail_path.write_text(json.dumps(detail, ensure_ascii=False, indent=2), encoding="utf-8")
+        detail_path.write_text(json.dumps(detail, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
         evidence["meta"]["detail_file"] = detail_path.name
         evidence["meta"]["detail_signals"] = detail.get("meta", {}).get("n_signals")
         print(f"[detail]   {detail_path}  (signals={detail.get('meta', {}).get('n_signals')})")
-    out.write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
+    out.write_text(json.dumps(evidence, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
     kb = len(json.dumps(evidence, ensure_ascii=False)) / 1024
     print(f"[evidence] {out}  ({kb:.1f} KB)")
     return str(out)

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import subprocess
 import sys
@@ -89,28 +90,36 @@ SEVERITY_WEIGHT = {"high": 2, "medium": 1, "low": 1}
 
 def _load_macro(input_path: Optional[str]) -> Dict[str, Any]:
     """返回 {sources, data}；优先用传入文件，否则现拉 macro_monitor。"""
-    if input_path:
-        payload = json.loads(Path(input_path).read_text(encoding="utf-8"))
-    else:
-        monitor = _resolve_macro_monitor()
-        if monitor is None:
-            return {"sources": {"macro_monitor": "MISSING_SCRIPT"}, "data": {}}
-        proc = subprocess.run(
-            [sys.executable, str(monitor), "market"],
-            capture_output=True, text=True, timeout=180,
-        )
-        if proc.returncode != 0:
-            return {"sources": {"macro_monitor": f"ERROR exit={proc.returncode}"}, "data": {}}
-        payload = json.loads(proc.stdout)
+    try:
+        if input_path:
+            payload = json.loads(Path(input_path).read_text(encoding="utf-8"))
+        else:
+            monitor = _resolve_macro_monitor()
+            if monitor is None:
+                return {"sources": {"macro_monitor": "MISSING_SCRIPT"}, "data": {}}
+            proc = subprocess.run(
+                [sys.executable, str(monitor), "market"],
+                capture_output=True, text=True, timeout=180,
+            )
+            if proc.returncode != 0:
+                return {"sources": {"macro_monitor": f"ERROR exit={proc.returncode}"}, "data": {}}
+            payload = json.loads(proc.stdout)
+    except (subprocess.TimeoutExpired, OSError, json.JSONDecodeError) as exc:
+        return {"sources": {"macro_monitor": f"ERROR {exc}"}, "data": {}}
+    if not isinstance(payload, dict):
+        return {"sources": {"macro_monitor": "Expected a JSON object"}, "data": {}}
+    sources = payload.get("sources", {})
+    data = payload.get("data", payload)
     return {
-        "sources": payload.get("sources", {}),
-        "data": payload.get("data", {}),
+        "sources": sources if isinstance(sources, dict) else {},
+        "data": data if isinstance(data, dict) else {},
     }
 
 
 def _to_float(v: Any) -> Optional[float]:
     try:
-        return float(v)
+        number = float(v)
+        return number if not isinstance(v, bool) and math.isfinite(number) else None
     except (TypeError, ValueError):
         return None
 
@@ -148,7 +157,9 @@ def build_scorecard(asof: str, input_path: Optional[str]) -> Dict[str, Any]:
     fired = [h for h in hits if h["hit"]]
     score = sum(SEVERITY_WEIGHT.get(h["severity"], 1) for h in fired)
     # 等级只描述风险计分，不描述仓位动作（动作由 position_matrix 判）。
-    if score == 0:
+    if evaluated == 0:
+        level = "未知"
+    elif score == 0:
         level = "低"
     elif score <= 2:
         level = "中"
@@ -180,9 +191,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     card = build_scorecard(args.asof, args.input)
-    text = json.dumps(card, ensure_ascii=False, indent=2)
+    text = json.dumps(card, ensure_ascii=False, indent=2, allow_nan=False)
     if args.output:
-        Path(args.output).write_text(text + "\n", encoding="utf-8")
+        out = Path(args.output)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text + "\n", encoding="utf-8")
     print(text)
     return 0
 

@@ -330,19 +330,23 @@ def extract_stock_kline_payload(raw: dict, source_path: Optional[Path], missing:
         for line in table_text.splitlines():
             for cell in line.split("|"):
                 label = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", cell)
-                cells.add(re.sub(r"\s+", "", label).strip("*_`"))
+                cleaned = re.sub(r"\s+", "", label).strip("*_`")
+                cells.add(cleaned)
+                cells.add(re.sub(r"[（(][^）)]*[）)]", "", cleaned))
+        cells.discard("")
 
     def select_names(mapping):
         if table_text is None:
             return mapping
-        return {name: code for name, code in mapping.items() if name in cells or code in codes}
+        return {compact: code for name, code in mapping.items()
+                if (compact := "".join(name.split())) in cells or code in codes}
 
     payload["name_to_ts_code"] = select_names(payload["name_to_ts_code"])
     selected = codes | set(payload["name_to_ts_code"].values())
     for ts_code, item in by_ts_code.items():
         if not isinstance(item, dict):
             continue
-        if table_text is not None and ts_code not in selected and item.get("name") not in cells:
+        if table_text is not None and ts_code not in selected and "".join((item.get("name") or "").split()) not in cells:
             continue
         records = item.get("records")
         if isinstance(records, list):
@@ -375,7 +379,7 @@ def extract_stock_kline_payload(raw: dict, source_path: Optional[Path], missing:
             for ts_code, item in m_by.items():
                 if not isinstance(item, dict):
                     continue
-                if table_text is not None and ts_code not in selected and item.get("name") not in cells:
+                if table_text is not None and ts_code not in selected and "".join((item.get("name") or "").split()) not in cells:
                     continue
                 records = item.get("records")
                 records = _recent_bars(records, MONTHLY_KLINE_DISPLAY_MONTHS, {"pct_chg", "amount"}) if isinstance(records, list) else []
@@ -1602,7 +1606,7 @@ function findStockData(name) {
 function normalizeStockName(value) {
   return String(value || "")
     .replace(/\s+/g, "")
-    .replace(/[（(]\d{6}\.(?:SH|SZ|BJ)[)）]/g, "")
+    .replace(/[（(][^）)]*[）)]/g, "")
     .trim();
 }
 
@@ -1754,10 +1758,17 @@ function drawKline(rows, card) {
 
 function rollingAverage(rows, size) {
   let sum = 0;
+  let valid = 0;
   return rows.map((row, i) => {
-    sum += row.close;
-    if (i >= size) sum -= rows[i - size].close;
-    return i + 1 < size ? null : sum / size;
+    if (Number.isFinite(row.close)) {
+      sum += row.close;
+      valid++;
+    }
+    if (i >= size && Number.isFinite(rows[i - size].close)) {
+      sum -= rows[i - size].close;
+      valid--;
+    }
+    return valid === size ? sum / size : null;
   });
 }
 function toNumber(value) { return CK.num(value); }

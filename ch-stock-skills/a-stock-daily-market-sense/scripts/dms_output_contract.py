@@ -475,7 +475,7 @@ def _validate_forward_axis(
         re.split(r"[；;。，,]\s*(?=(?:顶部|尾部|回撤风险|未来\s*\d+\s*日跌破))", line)[0]
         for key in ("sentiment_trend", "pos_gate", "temp_macro") if key in sections
         for line in sections[key].body.splitlines()
-        if "前瞻轴" in line or "情绪脉冲" in line
+        if "前瞻轴" in line or "情绪脉冲" in line or "同类日" in line
     ))
     detail: Dict[str, Any] = {
         "card_available": bool(card.get("available")),
@@ -520,7 +520,7 @@ def _validate_forward_axis(
         mentioned_horizons = sorted({
             int(match.group(1))
             for match in re.finditer(
-                r"(?:\+|T\s*\+|未来)\s*(\d+)\s*(?=日|/\s*\+)", body, re.IGNORECASE
+                r"(?:\+|T\s*\+|未来)\s*(\d+)\s*(?=日|[/、]\s*\+)", body, re.IGNORECASE
             )
         })
         unknown = [days for days in mentioned_horizons if days not in horizon_rows]
@@ -806,7 +806,7 @@ class _NumberProvenance:
             index = bisect_left(self.forms, value / scale)
             for candidate in self.forms[max(0, index - 1):index + 1]:
                 distance = abs(candidate * scale - value)
-                if distance <= half + math.ulp(value):
+                if distance <= half + 8 * math.ulp(max(abs(value), 1.0)):
                     return True
         return False
 

@@ -243,3 +243,56 @@ def test_published_gate_patterns_match_content_contract():
                 yield from visit(child)
     patterns = [p.pattern for p in contract._FORBIDDEN_ADVICE_PATTERNS.values()]
     assert patterns in list(visit(outputs))
+
+
+def test_annotated_stock_names_survive_daily_and_monthly_filters():
+    stocks = {"300750.SZ": {"name": "宁德 时代"}, "600000.SH": {"name": "浦发 银行"}}
+    block = {"name_to_ts_code": {"宁德 时代": "300750.SZ"}, "by_ts_code": stocks}
+    payload = report.extract_stock_kline_payload({**block, "monthly": block}, None,
+                                                  table_text="| 宁德时代（龙头） | 浦发银行(银行) |")
+    for data in (payload, payload["monthly"]):
+        assert data["name_to_ts_code"]["宁德时代"] == "300750.SZ"
+        assert set(data["by_ts_code"]) == set(stocks)
+
+
+def test_kline_js_averages_recover_after_missing_close():
+    from playwright.sync_api import sync_playwright
+    from html_report.render_check import _browser_launch_options
+    def js_function(name):
+        start = report.KLINE_CHARTS_JS.index("function " + name + "(")
+        return report.KLINE_CHARTS_JS[start:report.KLINE_CHARTS_JS.index("\n}", start) + 2]
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(**_browser_launch_options())
+        page = browser.new_page()
+        page.add_script_tag(content=js_function("rollingAverage") + "\n" + js_function("normalizeStockName"))
+        assert page.evaluate("rollingAverage([1,2,NaN,4,5,null,0,2].map(close => ({close})), 2)") == [
+            None, 1.5, None, None, 4.5, None, None, 1]
+        assert page.evaluate("normalizeStockName('宁德 时代（龙头）(观察)')") == "宁德时代"
+        browser.close()
+
+
+def test_forward_followup_bullet_checks_each_joined_horizon():
+    pulse = {"available": True, "gate": True}
+    signal = {"key": "pulse_gate", "publishable": True,
+              "horizons": [{"horizon_days": day, "n": 13} for day in (2, 3)],
+              "gate_detail": {"publishable_horizons": [3]}}
+    evidence = {"forward_odds": {"available": True, "pulse": pulse, "signals": [signal]}}
+    for joiner in ("/", "、"):
+        body = f"- 前瞻轴：情绪脉冲触发\n- 历史 13 次同类日之后 +2{joiner}+3 日"
+        problems = []
+        audit = contract._validate_forward_axis({"pos_gate": contract.MarkdownSection(2, "", "", body)},
+                                                evidence, problems)
+        assert audit["sample_size_cited"] and audit["mentioned_horizons"] == [2, 3]
+        assert audit["unsupported_horizons"] == [2] and len(problems) == 1
+
+
+def test_provenance_scaled_halfway_jitter():
+    import math
+    for scale in (0.01, 100):
+        # A derived reading can accumulate several binary rounding steps before scaling.
+        candidate = 1.25 / scale
+        for _ in range(4):
+            candidate = math.nextafter(candidate, math.inf)
+        numbers = contract._NumberProvenance({"reading": candidate})
+        assert "1.2" in numbers
+        assert "1.19" not in numbers

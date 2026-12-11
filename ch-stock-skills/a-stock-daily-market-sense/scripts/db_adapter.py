@@ -12,7 +12,12 @@ Environment:
 
 from __future__ import annotations
 
+import math
+import re
+import threading
 import sys
+
+import numpy as np
 from pathlib import Path
 from typing import Any, Optional
 
@@ -83,7 +88,7 @@ def read_frame(
         df = pd.read_sql(sql, conn, params=(trade_date,))
         if df.empty:
             return None
-        df = _normalize_date_columns(df)
+        df = _normalize_date_columns(df, inplace=True)
         # Validate field presence
         if fields:
             missing = [f for f in _split_fields(fields) if f not in df.columns]
@@ -110,28 +115,8 @@ def write_frame(
         # SQLite path not supported (parquet removed)
         return
 
-    from psycopg2.extras import execute_values
-
-    with get_connection() as conn:
-        try:
-            cur = conn.cursor()
-
-            # Delete existing rows for this date first (simpler than true upsert)
-            cur.execute(f"DELETE FROM {table} WHERE trade_date = %s", (trade_date,))
-
-            # Bulk insert
-            columns = list(df.columns)
-            col_str = ",".join(columns)
-            # Use psycopg2's execute_values for efficient batch insert
-            records = df[columns].replace({pd.NaT: None}).where(pd.notnull(df), None).to_records(index=False).tolist()
-            execute_values(
-                cur,
-                f"INSERT INTO {table} ({col_str}) VALUES %s",
-                records,
-            )
-        except Exception as exc:
-            print(f"[warn] failed to write DB frame {table} {trade_date}: {exc}", file=sys.stderr)
-            raise
+    with get_connection() as conn, conn.cursor() as cur:
+        _upsert(cur, table, df)
 
 
 # ---------------------------------------------------------------------------
@@ -174,7 +159,7 @@ def read_dataset(
         df = pd.read_sql(sql, conn, params=params)
         if df.empty:
             return None
-        df = _normalize_date_columns(df)
+        df = _normalize_date_columns(df, inplace=True)
         if fields:
             missing = [f for f in _split_fields(fields) if f not in df.columns]
             if missing:
@@ -188,61 +173,50 @@ def write_dataset(
     key: str,
     df: "pd.DataFrame",
 ) -> None:
-    """Write a dataset (full replacement, e.g. trade_cal, stock_basic)."""
-    if pd is None or df is None or df.empty:
-        return
+    """Update the supplied primary keys in a cached dataset."""
+    if endpoint in _KEYED_DATASET_ENDPOINTS and not key:
+        raise ValueError(f"{endpoint} requires a cache key")
+    write_frame(endpoint, key, df)
 
-    table = ENDPOINT_TABLE.get(endpoint)
-    if table is None:
-        raise ValueError(f"Unknown endpoint: {endpoint}")
 
-    if BACKEND == Backend.SQLITE:
-        return
+_PRIMARY_KEYS = {
+    **{table: ("ts_code", "trade_date") for table in ENDPOINT_TABLE.values()},
+    "stock_trade_cal": ("cal_date",),
+    "stock_basic": ("ts_code",),
+    "stock_margin": ("trade_date", "exchange_id"),
+    "market_history": ("date",),
+}
+_IDENTIFIER = re.compile(r"[a-z_][a-z0-9_]*")
+_history_schema_ready = False
+_schema_lock = threading.Lock()
 
+
+def _null_out_non_finite(records: list) -> list:
+    def sanitize(value):
+        if pd.isna(value) or isinstance(value, str) and not value.strip():
+            return None
+        if isinstance(value, (float, np.floating)) and not math.isfinite(value):
+            return None
+        return value.item() if isinstance(value, np.generic) else value
+
+    return [tuple(sanitize(value) for value in row) for row in records]
+
+
+def _upsert(cur, table, df):
     from psycopg2.extras import execute_values
 
-    with get_connection() as conn:
-        try:
-            cur = conn.cursor()
-            if endpoint in _KEYED_DATASET_ENDPOINTS and key:
-                cur.execute(f"DELETE FROM {table} WHERE ts_code = %s", (key,))
-            else:
-                # Full replacement for unkeyed datasets such as trade_cal/stock_basic.
-                cur.execute(f"TRUNCATE TABLE {table}")
-
-            columns = list(df.columns)
-            col_str = ",".join(columns)
-            records = df[columns].replace({pd.NaT: None}).where(pd.notnull(df), None).to_records(index=False).tolist()
-            # 指数的发布前回溯段只有收盘价（国证风格 2010 年前 OHLC/vol 全是 NaN）：
-            # NaN 进 BIGINT 列直接报 out of range，进 NUMERIC 列则伪装成有值。
-            records = _null_out_non_finite(records)
-            execute_values(
-                cur,
-                f"INSERT INTO {table} ({col_str}) VALUES %s",
-                records,
-            )
-        except Exception as exc:
-            print(f"[warn] failed to write DB dataset {table}: {exc}", file=sys.stderr)
-            raise
-
-
-# ---------------------------------------------------------------------------
-# Market history I/O (replaces market_data.csv)
-# ---------------------------------------------------------------------------
-def _null_out_non_finite(records: list) -> list:
-    """把残存的 NaN / ±inf 换成 None，别让它们进 DECIMAL 列。
-
-    PostgreSQL 的 NUMERIC 接受 'NaN' 这个合法值，于是 `WHERE x IS NOT NULL`
-    会放行、而任何比较又恒为假——缺失就这样伪装成有值，静默污染下游。
-    必须在 records 这一层做：float64 列上把 None 赋回去会被 pandas 重新变成 NaN，
-    `.where(pd.notnull(...))` 因此挡不住它。
-    """
-    import math
-
-    return [
-        tuple(None if isinstance(v, float) and not math.isfinite(v) else v for v in row)
-        for row in records
-    ]
+    keys = _PRIMARY_KEYS[table]
+    if not all(_IDENTIFIER.fullmatch(col) for col in df.columns):
+        raise ValueError("Invalid database column")
+    date_keys = DATE_COLUMNS.intersection(keys)
+    if date_keys:
+        df = df.assign(**{col: _normalize_date_series(df[col]) for col in date_keys})
+    df = df.drop_duplicates(subset=list(keys), keep="last")
+    updates = [f"{col}=EXCLUDED.{col}" for col in df.columns if col not in keys]
+    action = "DO UPDATE SET " + ", ".join(updates) if updates else "DO NOTHING"
+    sql = (f"INSERT INTO {table} ({','.join(df.columns)}) VALUES %s "
+           f"ON CONFLICT ({', '.join(keys)}) {action}")
+    execute_values(cur, sql, _null_out_non_finite(df.itertuples(index=False, name=None)), page_size=1000)
 
 
 def read_market_history() -> Optional["pd.DataFrame"]:
@@ -254,61 +228,43 @@ def read_market_history() -> Optional["pd.DataFrame"]:
         return None
 
     with get_connection() as conn:
-        return _normalize_date_columns(pd.read_sql("SELECT * FROM market_history ORDER BY date", conn))
+        return _normalize_date_columns(pd.read_sql("SELECT * FROM market_history ORDER BY date", conn), inplace=True)
 
 
 def write_market_history(df: "pd.DataFrame") -> None:
-    """Replace market_history table contents."""
-    if pd is None or df is None or df.empty:
+    global _history_schema_ready
+    if df is None or df.empty or BACKEND == Backend.SQLITE:
         return
-
-    if BACKEND == Backend.SQLITE:
-        return
-
-    from psycopg2.extras import execute_values
-
-    with get_connection() as conn:
-        try:
-            cur = conn.cursor()
-            # 自愈式迁移：margin_data_date / margin_balance / circ_mv_total 是后加的列，
-            # 老库里可能没有。加在 TRUNCATE 之前，避免整批写入因为一列缺失而失败。
-            cur.execute("ALTER TABLE market_history ADD COLUMN IF NOT EXISTS margin_data_date DATE")
-            cur.execute("ALTER TABLE market_history ADD COLUMN IF NOT EXISTS margin_balance DECIMAL(18,4)")
-            cur.execute("ALTER TABLE market_history ADD COLUMN IF NOT EXISTS circ_mv_total DECIMAL(20,4)")
-            cur.execute("TRUNCATE TABLE market_history")
-
-            columns = list(df.columns)
-            col_str = ",".join(columns)
-            records = _null_out_non_finite(
-                df[columns].replace({pd.NaT: None}).where(pd.notnull(df), None)
-                .to_records(index=False).tolist()
-            )
-            execute_values(
-                cur,
-                f"INSERT INTO market_history ({col_str}) VALUES %s",
-                records,
-            )
-        except Exception as exc:
-            print(f"[warn] failed to write market_history: {exc}", file=sys.stderr)
-            raise
+    if not _history_schema_ready:
+        with _schema_lock:
+            if not _history_schema_ready:
+                with get_connection() as conn, conn.cursor() as cur:
+                    cur.execute("SELECT column_name FROM information_schema.columns "
+                                "WHERE table_schema=current_schema() AND table_name='market_history'")
+                    present = {row[0] for row in cur.fetchall()}
+                    for name, typ in (("margin_data_date", "DATE"), ("margin_balance", "DECIMAL(18,4)"),
+                                      ("circ_mv_total", "DECIMAL(20,4)")):
+                        if name not in present:
+                            cur.execute(f"ALTER TABLE market_history ADD COLUMN IF NOT EXISTS {name} {typ}")
+                _history_schema_ready = True
+    with get_connection() as conn, conn.cursor() as cur:
+        _upsert(cur, "market_history", df)
 
 
-# ---------------------------------------------------------------------------
-# Date-range helpers (used by missing_edge_ranges logic)
-# ---------------------------------------------------------------------------
 def get_date_range(
     table: str,
     date_column: str = "trade_date",
 ) -> tuple[Optional[str], Optional[str]]:
     """Return (min_date, max_date) for a table."""
+    if table not in _PRIMARY_KEYS or not _IDENTIFIER.fullmatch(date_column):
+        raise ValueError("Invalid date range identifier")
     if BACKEND == Backend.SQLITE:
         return None, None
 
-    with get_connection() as conn:
-        cur = conn.cursor()
+    with get_connection() as conn, conn.cursor() as cur:
         cur.execute(f"SELECT MIN({date_column}), MAX({date_column}) FROM {table}")
         row = cur.fetchone()
-        return (row[0], row[1]) if row else (None, None)
+        return tuple(_normalize_date_series(pd.Series(row))) if row else (None, None)
 
 
 # ---------------------------------------------------------------------------
@@ -324,30 +280,26 @@ def _normalize_date_series(series: "pd.Series") -> "pd.Series":
     Semantics per value: None/NaN/"" unchanged, 8-digit strings pass through,
     parseable dates become YYYYMMDD, unparseable strings stay as-is.
     """
-    stripped = series.astype("string").str.strip()
-    filled = stripped.notna() & stripped.ne("")
-    eight_digit = filled & stripped.str.len().eq(8) & stripped.str.isdigit()
-    needs_parse = filled & ~eight_digit
+    codes, unique = pd.factorize(series)
+    def normalize(value):
+        text = str(value).strip()
+        if not text:
+            return value
+        if len(text) == 8 and text.isdigit():
+            return text
+        parsed = pd.to_datetime(text, errors="coerce")
+        return text if pd.isna(parsed) else parsed.strftime("%Y%m%d")
 
     result = series.astype(object).copy()
-    if eight_digit.any():
-        result[eight_digit] = stripped[eight_digit].astype(object)
-    if needs_parse.any():
-        parsed = pd.to_datetime(stripped[needs_parse], errors="coerce")
-        retry = parsed.isna()
-        if retry.any():
-            # Mixed-format stragglers are parsed per element only when the
-            # uniform vectorised pass fails for them.
-            parsed[retry] = pd.to_datetime(stripped[needs_parse][retry], errors="coerce", format="mixed")
-        formatted = parsed.dt.strftime("%Y%m%d")
-        result[needs_parse] = formatted.where(parsed.notna(), stripped[needs_parse]).astype(object)
+    valid = codes >= 0
+    result.iloc[valid] = np.array([normalize(v) for v in unique], dtype=object)[codes[valid]]
     return result
 
 
-def _normalize_date_columns(df: "pd.DataFrame") -> "pd.DataFrame":
+def _normalize_date_columns(df: "pd.DataFrame", inplace: bool = False) -> "pd.DataFrame":
     if df is None or df.empty:
         return df
-    out = df.copy()
+    out = df if inplace else df.copy()
     for column in DATE_COLUMNS.intersection(out.columns):
         out[column] = _normalize_date_series(out[column])
     return out

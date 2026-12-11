@@ -98,6 +98,7 @@ CREATE TABLE IF NOT EXISTS stock_daily_basic (
     circ_mv         DECIMAL(18,4),
     PRIMARY KEY (ts_code, trade_date)
 );
+CREATE INDEX IF NOT EXISTS idx_stock_daily_basic_date ON stock_daily_basic(trade_date);
 
 
 -- -------------------------------------------------------------------------

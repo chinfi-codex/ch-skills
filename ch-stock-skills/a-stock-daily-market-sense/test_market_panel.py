@@ -132,7 +132,7 @@ def test_refresh_and_verify_market_chart_data_checks_resolved_date():
 
             def _stub(end_date=None, **_kwargs):
                 seen["end_date"] = end_date
-                return chart_path
+                return chart_path, {"window_end": "20260717"}, ["20260717"]
 
             rdp.market_panel.write_market_history_json = _stub
             assert rdp.refresh_and_verify_market_chart_data("20260717") == chart_path

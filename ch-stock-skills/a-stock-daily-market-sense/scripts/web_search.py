@@ -14,14 +14,15 @@ from pathlib import Path
 
 SCRIPT_ROOT = Path(__file__).resolve().parent
 _CANDIDATES = [
-    SCRIPT_ROOT.parents[2] / "shared" / "web_search" / "tavily_search.py",
     SCRIPT_ROOT / "_shared" / "web_search" / "tavily_search.py",
 ]
+if len(SCRIPT_ROOT.parents) > 2:
+    _CANDIDATES.append(SCRIPT_ROOT.parents[2] / "shared" / "web_search" / "tavily_search.py")
 
 
 def _resolve_target() -> Path:
     for candidate in _CANDIDATES:
-        if candidate.exists():
+        if candidate.is_file():
             return candidate
     looked = "\n  ".join(str(candidate) for candidate in _CANDIDATES)
     sys.stderr.write("tavily_search.py not found. Looked in:\n  " + looked + "\n")

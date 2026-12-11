@@ -131,7 +131,9 @@ PG_POOL_MAX = _read_int_env("ALPHA_PG_POOL_MAX", 8)
 # PostgreSQL connection pool (module-level singleton)
 # ---------------------------------------------------------------------------
 _pg_pool = None
-_pool_lock = threading.Lock()
+_pool_lock = threading.RLock()
+_close_lock = threading.Lock()
+_pool_slots = threading.BoundedSemaphore(PG_POOL_MAX)
 
 
 def mask_dsn(dsn: str | None = None) -> str:
@@ -201,6 +203,19 @@ def _get_pool() -> Any:
         return _pg_pool
 
 
+@contextmanager
+def _drained_slots(slots):
+    acquired = 0
+    try:
+        for _ in range(PG_POOL_MAX):
+            slots.acquire()
+            acquired += 1
+        yield
+    finally:
+        for _ in range(acquired):
+            slots.release()
+
+
 def close_pool() -> None:
     """Close all connections in the pool and reset the singleton.
 
@@ -208,7 +223,8 @@ def close_pool() -> None:
     PostgreSQL connections immediately.
     """
     global _pg_pool
-    with _pool_lock:
+    # Serialize shutdowns so two drainers cannot each hold half the permits.
+    with _close_lock, _drained_slots(_pool_slots), _pool_lock:
         if _pg_pool is not None:
             _pg_pool.closeall()
             _pg_pool = None
@@ -237,15 +253,21 @@ def get_connection(db_path: str | None = None) -> Generator[Any, None, None]:
         finally:
             conn.close()
     else:
-        conn = _get_pool().getconn()
+        _pool_slots.acquire()
         try:
-            yield conn
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
+            pool = _get_pool()
+            conn = pool.getconn()
+            try:
+                yield conn
+                conn.commit()
+            except BaseException:
+                if not conn.closed:
+                    conn.rollback()
+                raise
+            finally:
+                pool.putconn(conn, close=bool(conn.closed))
         finally:
-            _get_pool().putconn(conn)
+            _pool_slots.release()
 
 
 # ---------------------------------------------------------------------------

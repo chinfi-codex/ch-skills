@@ -26,6 +26,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import argparse
 import json
 import math
@@ -76,6 +77,7 @@ def percentile_of_last(values: Iterable[Any], window: int, positive_only: bool =
     返回 latest / percentile / samples / reason。末值无效或样本不足时 percentile=None。
     """
     series = pd.to_numeric(pd.Series(list(values), dtype="object"), errors="coerce")
+    series = series.where(series.map(math.isfinite))
     valid = series.dropna()
     if positive_only:
         valid = valid[valid > 0]
@@ -104,7 +106,8 @@ def select_large_cap_members(context: Any, mapping: Any, min_mv: float = LARGE_C
         subline_of = {}
         for sub in theme.get("sublines") or []:
             for code in sub.get("members") or []:
-                subline_of[code] = sub.get("name")
+                if sub.get("name"):
+                    subline_of.setdefault(code, []).append(sub["name"])
         for code in theme.get("members") or []:
             record = by_code.get(code) or {}
             mv = _num(record.get("total_mv_100m_yuan"))
@@ -115,7 +118,7 @@ def select_large_cap_members(context: Any, mapping: Any, min_mv: float = LARGE_C
                 "name": record.get("name"),
                 "theme": theme.get("name"),
                 "stars": stars,
-                "subline": subline_of.get(code),
+                "subline": " / ".join(subline_of.get(code, [])) or None,
                 "total_mv_100m_yuan": _round(mv),
             })
     return picked
@@ -144,7 +147,7 @@ def stock_reading(history: pd.DataFrame, asof: str) -> Dict[str, Any]:
         "pb_pct_3y": pb["percentile"],
         "pb_samples": pb["samples"],
         "dv_ttm_pct": _round(dv),
-        "reason": pe["reason"] or pb["reason"],
+        "reason": "; ".join(f"{key}: {r['reason']}" for key, r in (("pe", pe), ("pb", pb)) if r["reason"]) or None,
     }
 
 
@@ -167,7 +170,7 @@ def index_reading(daily_basic: pd.DataFrame, asof: str) -> Dict[str, Any]:
         "pb": pb["latest"],
         "pb_pct_10y": pb["percentile"],
         "pb_samples": pb["samples"],
-        "reason": pe["reason"] or pb["reason"],
+        "reason": "; ".join(f"{key}: {r['reason']}" for key, r in (("pe", pe), ("pb", pb)) if r["reason"]) or None,
     }
 
 
@@ -190,11 +193,11 @@ def ensure_table(conn) -> None:
         cur.execute(TABLE_DDL)
 
 
-def read_cached_stock(conn, ts_code: str, start: str, asof: str) -> pd.DataFrame:
+def read_cached_stock(conn, codes: list[str], start: str, asof: str) -> pd.DataFrame:
     sql = ("SELECT ts_code, trade_date, pe_ttm, pb, dv_ttm, total_mv FROM dms_valuation_daily "
-           "WHERE ts_code = %s AND trade_date BETWEEN %s AND %s ORDER BY trade_date")
+           "WHERE ts_code = ANY(%s) AND trade_date BETWEEN %s AND %s ORDER BY trade_date")
     with conn.cursor() as cur:
-        cur.execute(sql, (ts_code, datetime.strptime(start, "%Y%m%d").date(), datetime.strptime(asof, "%Y%m%d").date()))
+        cur.execute(sql, (codes, datetime.strptime(start, "%Y%m%d").date(), datetime.strptime(asof, "%Y%m%d").date()))
         rows = cur.fetchall()
     df = pd.DataFrame(rows, columns=["ts_code", "trade_date", "pe_ttm", "pb", "dv_ttm", "total_mv"])
     if not df.empty:
@@ -218,39 +221,82 @@ def write_cached_stock(conn, df: pd.DataFrame) -> None:
             "INSERT INTO dms_valuation_daily (ts_code, trade_date, pe_ttm, pb, dv_ttm, total_mv) VALUES %s "
             "ON CONFLICT (ts_code, trade_date) DO UPDATE SET pe_ttm = EXCLUDED.pe_ttm, pb = EXCLUDED.pb, "
             "dv_ttm = EXCLUDED.dv_ttm, total_mv = EXCLUDED.total_mv, updated_at = NOW()",
-            records,
+            records, page_size=1000,
         )
 
 
-def fetch_stock_history(pro, conn, ts_code: str, asof: str) -> pd.DataFrame:
-    """缓存优先：只向 Tushare 补缓存末日之后（或整段缺失）的区间。"""
+def stock_histories(pro, codes, asof, connection):
+    if not codes:
+        return {}
     start = _years_before(asof, STOCK_FETCH_YEARS)
-    cached = read_cached_stock(conn, ts_code, start, asof) if conn is not None else pd.DataFrame()
-    fetch_from = start
-    if not cached.empty:
-        if cached["trade_date"].iloc[-1] >= asof and cached["trade_date"].iloc[0] <= _years_before(asof, 2.9):
-            return cached
-        last = datetime.strptime(cached["trade_date"].iloc[-1], "%Y%m%d") + timedelta(days=1)
-        fetch_from = last.strftime("%Y%m%d") if cached["trade_date"].iloc[0] <= _years_before(asof, 2.9) else start
-    try:
-        fresh = pro.daily_basic(ts_code=ts_code, start_date=fetch_from, end_date=asof, fields=STOCK_FIELDS)
-    except Exception as exc:  # 网络/权限失败：保留缓存读数，原因进 stderr
-        print(f"[warn] daily_basic failed for {ts_code}: {exc}", file=sys.stderr)
-        fresh = None
-    if fresh is not None and not fresh.empty:
-        fresh = fresh.copy()
-        fresh["trade_date"] = fresh["trade_date"].astype(str)
-        if conn is not None:
-            write_cached_stock(conn, fresh)
-        cached = pd.concat([cached, fresh], ignore_index=True) if not cached.empty else fresh
-        cached = cached.drop_duplicates(subset=["ts_code", "trade_date"], keep="last").sort_values("trade_date")
-    return cached
+    cached = pd.DataFrame(columns=STOCK_FIELDS.split(","))
+    listings = {}
+    previous_day = None
+    if connection:
+        with connection() as conn:
+            ensure_table(conn)
+        with connection() as conn:
+            cached = read_cached_stock(conn, codes, start, asof)
+        try:
+            with connection() as conn, conn.cursor() as cur:
+                cur.execute("SELECT MAX(cal_date) FROM stock_trade_cal WHERE is_open = 1 AND cal_date < %s",
+                            (asof,))
+                row = cur.fetchone()
+                previous_day = str(row[0]).replace("-", "") if row and row[0] else None
+        except Exception as exc:
+            print(f"[warn] trading calendar unavailable: {exc}", file=sys.stderr)
+        try:
+            with connection() as conn, conn.cursor() as cur:
+                cur.execute("SELECT ts_code, list_date FROM stock_basic WHERE ts_code = ANY(%s)", (codes,))
+                listings = {code: str(day).replace("-", "") for code, day in cur.fetchall() if day}
+        except Exception as exc:
+            print(f"[warn] listing dates unavailable: {exc}", file=sys.stderr)
+
+    def fetch(params):
+        try:
+            return pro.daily_basic(fields=STOCK_FIELDS, **params)
+        except Exception as exc:
+            print(f"[warn] daily_basic {params}: {exc}", file=sys.stderr)
+            return None
+
+    histories = {code: frame for code, frame in cached.groupby("ts_code")}
+    incremental, ranges = set(), []
+    for code in codes:
+        history = histories.get(code)
+        listed = listings.get(code, start)
+        fetch_from = max(start, listed)
+        if history is not None and history.trade_date.min() <= max(_years_before(asof, 2.9), listed):
+            last = datetime.strptime(history.trade_date.max(), "%Y%m%d")
+            fetch_from = (last + timedelta(days=1)).strftime("%Y%m%d")
+            if fetch_from > asof:
+                continue
+            # An absent calendar still permits the exact one-calendar-day increment.
+            if history.trade_date.max() == previous_day or fetch_from == asof:
+                incremental.add(code)
+                continue
+        ranges.append(dict(ts_code=code, start_date=fetch_from, end_date=asof))
+
+    frames = []
+    if incremental:
+        day = fetch(dict(trade_date=asof))
+        if day is not None and not day.empty:
+            frames.append(day[day.ts_code.isin(incremental)])
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        frames.extend(frame for frame in pool.map(fetch, ranges) if frame is not None and not frame.empty)
+    if frames:
+        fresh = pd.concat(frames, ignore_index=True)
+        fresh["trade_date"] = fresh.trade_date.astype(str).str.replace("-", "")
+        fresh = fresh.drop_duplicates(["ts_code", "trade_date"], keep="last")
+        if connection:
+            with connection() as conn:
+                write_cached_stock(conn, fresh)
+        combined = pd.concat([cached, fresh]).drop_duplicates(["ts_code", "trade_date"], keep="last")
+        histories = {code: frame for code, frame in combined.groupby("ts_code")}
+    return histories
 
 
-# ---------------------------------------------------------------------------
-# 组装
-# ---------------------------------------------------------------------------
-def build_anchor(asof: str, members: List[Dict[str, Any]], pro, conn) -> Dict[str, Any]:
+def build_anchor(asof: str, members: List[Dict[str, Any]], pro, connection=None,
+                 min_mv: float = LARGE_CAP_MIN_100M) -> Dict[str, Any]:
     indices = []
     for code, name in INDEX_CODES:
         try:
@@ -259,15 +305,16 @@ def build_anchor(asof: str, members: List[Dict[str, Any]], pro, conn) -> Dict[st
             reading = {"available": False, "reason": f"{type(exc).__name__}: {exc}"}
         indices.append({"ts_code": code, "name": name, **reading})
     stocks = []
+    histories = stock_histories(pro, sorted({m["ts_code"] for m in members}), asof, connection)
     for member in members:
         try:
-            reading = stock_reading(fetch_stock_history(pro, conn, member["ts_code"], asof), asof)
+            reading = stock_reading(histories.get(member["ts_code"]), asof)
         except Exception as exc:
             reading = {"available": False, "reason": f"{type(exc).__name__}: {exc}"}
         stocks.append({**member, **reading})
     return {
         "asof": asof,
-        "large_cap_min_100m_yuan": LARGE_CAP_MIN_100M,
+        "large_cap_min_100m_yuan": min_mv,
         "index_window_days": INDEX_WINDOW_DAYS,
         "stock_window_days": STOCK_WINDOW_DAYS,
         "min_samples": MIN_SAMPLES,
@@ -322,17 +369,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     import market_panel as mp
 
     pro = mp.get_pro()
-    conn_ctx = None
-    if not args.no_cache:
-        from db_core import get_connection
-
-        conn_ctx = get_connection()
-    if conn_ctx is not None:
-        with conn_ctx as conn:
-            ensure_table(conn)
-            payload = build_anchor(asof, members, pro, conn)
-    else:
-        payload = build_anchor(asof, members, pro, None)
+    from db_core import get_connection
+    payload = build_anchor(asof, members, pro, None if args.no_cache else get_connection, args.min_mv)
 
     text = json.dumps(payload, ensure_ascii=False, indent=2)
     if args.output:

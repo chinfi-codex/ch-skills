@@ -3,11 +3,11 @@
 确定性信息，作为额外因子并入因子挖掘的分层观察（覆盖足够时才进叠加网格）。
 
 红线（防未来函数）：并入信号日 T 的因子，其信息可得时间必须 ≤ T 当晚（进场是 T+1）。
-  - forecast：只取 first_ann_date <= T 的预告（T 当天已披露）；预告修订的更晚版本不得泄漏。
+  - forecast：只取 effective_ann_date <= T 的预告（T 当天已披露）；预告修订的更晚版本不得泄漏。
   - theme：只用 T 当日 theme_daily_state；台账覆盖窗口外一律 null（不臆造 0）。
   - **禁用 forecast_verdict.tier**：那是模型事后判分，判定时间不可考，v1 不入因子面。
 
-覆盖诚实：theme members_sample 是**样本非全集**（under-inclusive），且按股票名匹配；命中=1
+覆盖诚实：theme members_sample 是**样本非全集**（under-inclusive），且按股票名或代码匹配；命中=1
 可信，未命中=0 只表示"不在这份样本里"，不等于"不在该主题"。meta.factor_coverage 报 null 占比。
 
 这些 provider 全部只读 forecast_* / theme_* 台账（它们分别由 earnings-forecast / daily-market-sense
@@ -15,6 +15,9 @@
 """
 from __future__ import annotations
 
+from contextlib import closing
+import bisect
+import json
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -41,16 +44,16 @@ MAX_NULL_FRAC_FOR_OVERLAY = 0.60
 # 数据加载（一次性拉小表进内存建查找，规模都很小：forecast 数十行、theme 数百行）
 # --------------------------------------------------------------------------- #
 def _load_forecast() -> Dict[str, List[Tuple[str, Optional[float]]]]:
-    """ts_code -> [(first_ann_date, cum_yoy_med), ...] 按 first_ann_date 升序。"""
+    """ts_code -> [(effective_ann_date, cum_yoy_med), ...] 按版本披露日升序。"""
     out: Dict[str, List[Tuple[str, Optional[float]]]] = {}
     with get_connection() as conn:
         if not table_exists(conn, "forecast_cache"):
             return out
-        cur = conn.cursor()
-        cur.execute("SELECT ts_code, first_ann_date, ann_date, p_change_min, p_change_max FROM forecast_cache")
-        rows = cur.fetchall()
+        with closing(conn.cursor()) as cur:
+            cur.execute("SELECT ts_code, first_ann_date, ann_date, p_change_min, p_change_max FROM forecast_cache")
+            rows = cur.fetchall()
     for ts_code, first_ann, ann, pmin, pmax in rows:
-        ann_date = str(first_ann or ann or "")
+        ann_date = max(str(d or "").replace("-", "") for d in (first_ann, ann))
         if not ann_date:
             continue
         vals = [v for v in (pmin, pmax) if v is not None]
@@ -61,42 +64,46 @@ def _load_forecast() -> Dict[str, List[Tuple[str, Optional[float]]]]:
     return out
 
 
-def _load_theme() -> Tuple[Dict[str, set], Optional[str], Optional[str]]:
+def _load_theme() -> Tuple[Dict[str, set], Optional[str], Optional[str], set[str]]:
     """trade_date -> 该日处于"强势在场"状态的主线成员名集合；外加台账覆盖窗口 [min,max]。"""
     active_by_date: Dict[str, set] = {}
     dates: List[str] = []
     with get_connection() as conn:
         if not table_exists(conn, "theme_daily_state"):
-            return active_by_date, None, None
-        cur = conn.cursor()
-        cur.execute("SELECT trade_date, state, members_sample FROM theme_daily_state")
-        rows = cur.fetchall()
+            return active_by_date, None, None, set()
+        with closing(conn.cursor()) as cur:
+            cur.execute("SELECT trade_date, state, members_sample FROM theme_daily_state")
+            rows = cur.fetchall()
     for trade_date, state, members in rows:
         d = str(trade_date).replace("-", "")
         dates.append(d)
         if state not in ACTIVE_THEME_STATES or not members:
             continue
         names = active_by_date.setdefault(d, set())
+        if isinstance(members, str):
+            members = json.loads(members)
         for m in members:
-            if isinstance(m, str):
+            if isinstance(m, str) and m:
                 names.add(m)
             elif isinstance(m, dict):
-                names.add(m.get("name") or m.get("ts_code"))
+                names.update(v for v in (m.get("name"), m.get("ts_code")) if v)
     if not dates:
-        return active_by_date, None, None
-    return active_by_date, min(dates), max(dates)
+        return active_by_date, None, None, set()
+    return active_by_date, min(dates), max(dates), set(dates)
 
 
 # --------------------------------------------------------------------------- #
 # provider 计算（返回与 sig_df.index 对齐的 Series）
 # --------------------------------------------------------------------------- #
-def _days_between(calendar_index: Dict[str, int], d0: str, d1: str) -> Optional[int]:
+def _days_between(calendar_index: Dict[str, int], d0: str, d1: str, calendar: List[str]) -> Optional[int]:
     i0, i1 = calendar_index.get(d0), calendar_index.get(d1)
+    if i0 is None and calendar and calendar[0] <= d0 <= calendar[-1]:
+        i0 = bisect.bisect_left(calendar, d0)
     return (i1 - i0) if (i0 is not None and i1 is not None) else None
 
 
 def _latest_forecast(fc_rows: List[Tuple[str, Optional[float]]], asof: str) -> Optional[Tuple[str, Optional[float]]]:
-    """first_ann_date <= asof 的最新一条（as-of，防未来）。"""
+    """effective_ann_date <= asof 的最新一条（as-of，防未来）。"""
     eligible = [r for r in fc_rows if r[0] <= asof]
     return eligible[-1] if eligible else None
 
@@ -106,23 +113,25 @@ def compute_providers(sig_df: pd.DataFrame, calendar: List[str]) -> Tuple[pd.Dat
     df = sig_df.copy()
     cal_index = {d: i for i, d in enumerate(calendar)}
     forecast = _load_forecast()
-    active_by_date, th_min, th_max = _load_theme()
+    active_by_date, th_min, th_max, *recorded = _load_theme()
+    theme_dates = recorded[0] if recorded else set(active_by_date)
 
     days_since, cum_yoy, in_theme = [], [], []
     for r in df.itertuples():
         tc, name, T = getattr(r, "ts_code", None), getattr(r, "name", None), str(getattr(r, "signal_date", ""))
-        # forecast（as-of: first_ann_date <= T）
+        # forecast（as-of: effective_ann_date <= T）
         fc = _latest_forecast(forecast.get(tc, []), T) if tc in forecast else None
         if fc is None:
             days_since.append(None); cum_yoy.append(None)
         else:
-            days_since.append(_days_between(cal_index, fc[0], T))
+            days_since.append(_days_between(cal_index, fc[0], T, calendar))
             cum_yoy.append(fc[1])
         # theme（覆盖窗口外 = null；窗口内命中"强势在场"成员 = 1，否则 0）
-        if th_min is None or T < th_min or T > th_max:
+        if th_min is None or T < th_min or T > th_max or T not in theme_dates:
             in_theme.append(None)
         else:
-            in_theme.append(1 if (name and name in active_by_date.get(T, set())) else 0)
+            active = active_by_date.get(T, set())
+            in_theme.append(int(name in active or tc in active))
 
     df["days_since_forecast_ann"] = days_since
     df["forecast_cum_yoy_med"] = cum_yoy
@@ -139,7 +148,7 @@ def compute_providers(sig_df: pd.DataFrame, calendar: List[str]) -> Tuple[pd.Dat
             "enters_overlay": bool(null_frac <= MAX_NULL_FRAC_FOR_OVERLAY),
         }
     coverage["_theme_window"] = [th_min, th_max]
-    coverage["_note"] = ("theme members_sample 是 under-inclusive 样本、按股票名匹配；"
+    coverage["_note"] = ("theme members_sample 是 under-inclusive 样本、按股票名或代码匹配；"
                          "命中=1 可信，未命中=0 仅表示不在该样本内。禁用 forecast_verdict.tier 防事后泄漏。")
     return df, coverage
 

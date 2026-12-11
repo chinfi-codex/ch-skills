@@ -11,6 +11,9 @@
 """
 from __future__ import annotations
 
+from unittest.mock import patch
+import sqlite3
+from contextlib import nullcontext
 import sys
 from pathlib import Path
 
@@ -39,11 +42,8 @@ def _fake_theme():
 
 
 def _run(sig_rows):
-    fp._load_forecast = _fake_forecast          # type: ignore[assignment]
-    fp._load_theme = _fake_theme                # type: ignore[assignment]
-    df = pd.DataFrame(sig_rows)
-    out, cov = fp.compute_providers(df, CALENDAR)
-    return out, cov
+    with patch.object(fp, "_load_forecast", _fake_forecast), patch.object(fp, "_load_theme", _fake_theme):
+        return fp.compute_providers(pd.DataFrame(sig_rows), CALENDAR)
 
 
 def test_forecast_no_future_leak():
@@ -94,10 +94,35 @@ def test_coverage_gate_reported():
     print("[pass] factor_coverage 闸门如实报出")
 
 
+def test_revision_weekend_and_theme_ledger_gaps():
+    cal = ["20260102", "20260105", "20260106", "20260107"]
+    conn = sqlite3.connect(":memory:")
+    try:
+        conn.executescript("""
+            CREATE TABLE forecast_cache(ts_code, first_ann_date, ann_date, p_change_min, p_change_max);
+            INSERT INTO forecast_cache VALUES ('A', '2026-01-02', '2026-01-04', 10, 30);
+            CREATE TABLE theme_daily_state(trade_date, state, members_sample);
+            INSERT INTO theme_daily_state VALUES
+                ('2026-01-02', '沉寂', '[]'),
+                ('2026-01-05', '主线确认', '[{"name":"old name","ts_code":"A"}]'),
+                ('2026-01-07', '沉寂', '[]');
+        """)
+        data = pd.DataFrame({"ts_code": "A", "name": "renamed", "signal_date": cal})
+        with patch.object(fp, "get_connection", lambda: nullcontext(conn)), patch.object(fp, "table_exists", return_value=True):
+            out, _ = fp.compute_providers(data, cal)
+        assert pd.isna(out.forecast_cum_yoy_med.iloc[0])
+        assert out.forecast_cum_yoy_med.iloc[1:].tolist() == [20, 20, 20]
+        assert out.days_since_forecast_ann.iloc[1:].tolist() == [0, 1, 2]
+        assert out.in_active_theme.iloc[[0, 1, 3]].tolist() == [0, 1, 0]
+        assert pd.isna(out.in_active_theme.iloc[2])
+    finally:
+        conn.close()
+
+
 def main() -> int:
     tests = [test_forecast_no_future_leak, test_forecast_picks_latest_not_future,
              test_theme_outside_window_is_null, test_theme_in_window_hit_and_miss,
-             test_coverage_gate_reported]
+             test_coverage_gate_reported, test_revision_weekend_and_theme_ledger_gaps]
     for t in tests:
         t()
     print(f"\n全部 {len(tests)} 条 as-of 防泄漏单测通过。")

@@ -69,7 +69,10 @@ def main() -> int:
     experiments.add_argument("--note", default=None, help="判分理由")
     experiments.set_defaults(func=cmd_experiments)
     args = parser.parse_args()
-    return args.func(args)
+    try:
+        return args.func(args)
+    except ValueError as exc:
+        parser.error(str(exc))
 
 
 if __name__ == "__main__":

@@ -21,6 +21,8 @@ Storage: theme_registry / theme_daily_state / theme_market_day in alpha_data
 
 from __future__ import annotations
 
+from contextlib import closing
+from datetime import datetime
 import argparse
 import json
 import re
@@ -71,10 +73,10 @@ HOOK_NAME = "theme-lifecycle"
 # Small helpers
 # --------------------------------------------------------------------------- #
 def norm_date(value: str) -> str:
-    raw = str(value or "").strip().replace("-", "")
-    if not re.match(r"^\d{8}$", raw):
-        raise SystemExit(f"无法解析日期: {value!r}（期望 YYYYMMDD 或 YYYY-MM-DD）")
-    return f"{raw[0:4]}-{raw[4:6]}-{raw[6:8]}"
+    raw = str(value or "").strip()
+    if not re.fullmatch(r"\d{8}|\d{4}-\d{2}-\d{2}", raw):
+        raise ValueError(f"无法解析日期: {value!r}（期望 YYYYMMDD 或 YYYY-MM-DD）")
+    return datetime.strptime(raw.replace("-", ""), "%Y%m%d").date().isoformat()
 
 
 def _iso(value: Any) -> str:
@@ -84,10 +86,10 @@ def _iso(value: Any) -> str:
 
 
 def _fetch_all(conn: Any, sql: str, params: tuple = ()) -> list[dict]:
-    cur = conn.cursor()
-    cur.execute(sql, params)
-    cols = [d[0] for d in cur.description]
-    return [dict(zip(cols, row)) for row in cur.fetchall()]
+    with closing(conn.cursor()) as cur:
+        cur.execute(sql, params)
+        cols = [d[0] for d in cur.description]
+        return [dict(zip(cols, row)) for row in cur.fetchall()]
 
 
 def _json_load_maybe(value: Any) -> Any:
@@ -159,19 +161,6 @@ def fetch_states_between(conn: Any, first: str, last: str) -> list[dict]:
     return rows
 
 
-def fetch_prev_state(conn: Any, theme_id: str, asof: str) -> Optional[dict]:
-    ph = placeholder()
-    rows = _fetch_all(
-        conn,
-        f"SELECT trade_date, state FROM theme_daily_state "
-        f"WHERE theme_id = {ph} AND trade_date < {ph} ORDER BY trade_date DESC LIMIT 1",
-        (theme_id, asof),
-    )
-    if not rows:
-        return None
-    return {"trade_date": _iso(rows[0]["trade_date"]), "state": rows[0]["state"]}
-
-
 def fetch_market_days(conn: Any, first: str, last: str) -> dict[str, str]:
     ph = placeholder()
     rows = _fetch_all(
@@ -191,7 +180,7 @@ def cmd_context(args: argparse.Namespace) -> int:
     with get_connection() as conn:
         dates = fetch_trade_dates(conn, asof, args.days)
         if not dates:
-            raise SystemExit(f"stock_trade_cal 中找不到 {asof} 及之前的交易日")
+            raise ValueError(f"stock_trade_cal 中找不到 {asof} 及之前的交易日")
         registry = fetch_registry(conn)
         rows = fetch_states_between(conn, dates[0], dates[-1])
 
@@ -220,7 +209,7 @@ def cmd_context(args: argparse.Namespace) -> int:
         watchlist = []
         for tid, hist in recent.items():
             latest = hist[-1]
-            if latest["date"] == asof:
+            if latest["date"] == dates[-1]:
                 continue
             if latest["state"] in ("退潮", "沉寂"):
                 continue
@@ -274,6 +263,12 @@ def cmd_record(args: argparse.Namespace) -> int:
 
     with get_connection() as conn:
         registry = fetch_registry(conn)
+        previous = _fetch_all(conn,
+            "SELECT theme_id, state FROM (SELECT theme_id, state, ROW_NUMBER() OVER "
+            "(PARTITION BY theme_id ORDER BY trade_date DESC) AS rank FROM theme_daily_state "
+            f"WHERE trade_date < {ph}) ranked WHERE rank = 1", (asof,))
+        previous_states = {row["theme_id"]: row["state"] for row in previous}
+        new_theme_ids: set[str] = set()
         seen_ids: set[str] = set()
 
         for i, rec in enumerate(records):
@@ -294,6 +289,7 @@ def cmd_record(args: argparse.Namespace) -> int:
                     "overlay": new_theme.get("overlay"),
                     "status": "active",
                 }
+                new_theme_ids.add(tid)
                 new_themes.append(
                     {"theme_id": tid, "name": name, "overlay": new_theme.get("overlay")}
                 )
@@ -314,12 +310,11 @@ def cmd_record(args: argparse.Namespace) -> int:
                 continue
 
             stars = rec.get("stars")
-            if stars is not None and stars not in (1, 2, 3):
+            if stars is not None and (isinstance(stars, bool) or not isinstance(stars, int) or stars not in (1, 2, 3)):
                 errors.append(f"{label}: stars {stars!r} 须为 1/2/3 或 null")
                 continue
 
-            prev = None if tid in {t["theme_id"] for t in new_themes} else fetch_prev_state(conn, tid, asof)
-            prev_state = prev["state"] if prev else None
+            prev_state = None if tid in new_theme_ids else previous_states.get(tid)
             if rec.get("force"):
                 warnings.append(f"{label}: {tid} force 跳过状态机校验（{prev_state} → {state}）")
             elif prev_state is None:
@@ -363,23 +358,20 @@ def cmd_record(args: argparse.Namespace) -> int:
 
         if errors:
             _print_json({"ok": False, "asof": asof, "errors": errors, "warnings": warnings})
-            raise SystemExit(1)
+            raise ValueError("生命周期记录校验失败")
 
-        cur = conn.cursor()
-        for t in new_themes:
-            cur.execute(
+        with closing(conn.cursor()) as cur:
+            cur.executemany(
                 f"INSERT INTO theme_registry (theme_id, name, aliases, overlay, status, updated_at) "
                 f"VALUES ({ph}, {ph}, {ph}, {ph}, 'active', CURRENT_TIMESTAMP)",
-                (t["theme_id"], t["name"], _json_param([]), t["overlay"]),
+                [(t["theme_id"], t["name"], _json_param([]), t["overlay"]) for t in new_themes],
             )
-        for tid, aliases in alias_updates.items():
-            cur.execute(
+            cur.executemany(
                 f"UPDATE theme_registry SET aliases = {ph}, updated_at = CURRENT_TIMESTAMP "
                 f"WHERE theme_id = {ph}",
-                (_json_param(aliases), tid),
+                [(_json_param(aliases), tid) for tid, aliases in alias_updates.items()],
             )
-        for p in plans:
-            cur.execute(
+            cur.executemany(
                 "INSERT INTO theme_daily_state (trade_date, theme_id, raw_theme_name, stars, "
                 "\"position\", crowding, state, state_prev, evidence, members_sample, source_report) "
                 f"VALUES ({ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}) "
@@ -389,7 +381,7 @@ def cmd_record(args: argparse.Namespace) -> int:
                 "state = EXCLUDED.state, state_prev = EXCLUDED.state_prev, "
                 "evidence = EXCLUDED.evidence, members_sample = EXCLUDED.members_sample, "
                 "source_report = EXCLUDED.source_report",
-                (
+                [(
                     p["trade_date"],
                     p["theme_id"],
                     p["raw_theme_name"],
@@ -401,16 +393,16 @@ def cmd_record(args: argparse.Namespace) -> int:
                     p["evidence"],
                     _json_param(p["members_sample"]),
                     p["source_report"],
-                ),
+                ) for p in plans],
             )
-        if market_state:
-            cur.execute(
-                f"INSERT INTO theme_market_day (trade_date, market_state, note) "
-                f"VALUES ({ph}, {ph}, {ph}) "
-                "ON CONFLICT (trade_date) DO UPDATE SET "
-                "market_state = EXCLUDED.market_state, note = EXCLUDED.note",
-                (asof, market_state, payload.get("market_note")),
-            )
+            if market_state:
+                cur.execute(
+                    f"INSERT INTO theme_market_day (trade_date, market_state, note) "
+                    f"VALUES ({ph}, {ph}, {ph}) "
+                    "ON CONFLICT (trade_date) DO UPDATE SET "
+                    "market_state = EXCLUDED.market_state, note = EXCLUDED.note",
+                    (asof, market_state, payload.get("market_note")),
+                )
 
     _print_json(
         {
@@ -432,7 +424,7 @@ def cmd_record(args: argparse.Namespace) -> int:
 def build_window_payload(conn: Any, asof: str, days: int) -> dict:
     dates = fetch_trade_dates(conn, asof, days)
     if not dates:
-        raise SystemExit(f"stock_trade_cal 中找不到 {asof} 及之前的交易日")
+        raise ValueError(f"stock_trade_cal 中找不到 {asof} 及之前的交易日")
     registry = fetch_registry(conn)
     rows = fetch_states_between(conn, dates[0], dates[-1])
     market_days = fetch_market_days(conn, dates[0], dates[-1])
@@ -502,6 +494,7 @@ def cmd_window(args: argparse.Namespace) -> int:
         payload = build_window_payload(conn, asof, args.days)
     text = json.dumps(payload, ensure_ascii=False, indent=2)
     if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out).write_text(text + "\n", encoding="utf-8")
         _print_json({"ok": True, "out": args.out, "themes": len(payload["themes"])})
     else:
@@ -519,16 +512,28 @@ LIFECYCLE_JS_BODY = r"""
   const LIFECYCLE_HOOK = "theme-lifecycle";
   const data = __payload || {};
   if (!data.dates || !data.dates.length || !data.themes || !data.themes.length) {
-    window.__render.fail("hook:" + LIFECYCLE_HOOK, "lifecycle payload was attached but carries no dates or themes");
+    if (window.__render) window.__render.fail("hook:" + LIFECYCLE_HOOK, "lifecycle payload was attached but carries no dates or themes");
     return;
   }
   if (document.getElementById("theme-lifecycle-block")) return;
   const root = document.getElementById("report-body") || document.body;
   /* End of the 主线判定 section. No document-tail fallback: a lifecycle band
      that cannot find its section must red-light the gate, not drift. */
-  const insertAfter = window.__sec.tail("m3_mainline");
+  let insertAfter;
+  if (window.__sec) {
+    insertAfter = window.__sec.tail("m3_mainline");
+  } else {
+    const heading = Array.from(root.querySelectorAll("h1,h2,h3,h4,h5,h6"))
+      .find(el => el.textContent.includes("主线判定"));
+    insertAfter = heading;
+    while (insertAfter && insertAfter.nextElementSibling) {
+      const next = insertAfter.nextElementSibling;
+      if (/^H[1-6]$/.test(next.tagName) && next.tagName <= heading.tagName) break;
+      insertAfter = next;
+    }
+  }
   if (!insertAfter) {
-    window.__render.fail("hook:" + LIFECYCLE_HOOK, "section [m3_mainline] not found");
+    if (window.__render) window.__render.fail("hook:" + LIFECYCLE_HOOK, "section [m3_mainline] not found");
     return;
   }
   const COLORS = {
@@ -676,7 +681,7 @@ LIFECYCLE_JS_BODY = r"""
   foot.textContent = "红 = 强势在场 · 绿 = 退潮 · 闪电 = 低位启动；点击格子查看当日证据。数据来自 theme_daily_state，证据可回溯当日复盘原文。";
   wrap.appendChild(foot);
   insertAfter.after(wrap);
-  window.__render.attest(LIFECYCLE_HOOK, {
+  if (window.__render) window.__render.attest(LIFECYCLE_HOOK, {
     rendered: 1, matched: 1, expected: 1, unmatched: [], el: wrap
   });
   let defTheme = null;
@@ -715,10 +720,10 @@ def cmd_inject(args: argparse.Namespace) -> int:
     if args.asof:
         asof = norm_date(args.asof)
     else:
-        m = re.search(r"(\d{4}-\d{2}-\d{2})", html_path.name)
+        m = re.search(r"(\d{4}-\d{2}-\d{2}|\d{8})", html_path.name)
         if not m:
             raise SystemExit(f"文件名 {html_path.name} 中找不到日期，请用 --asof 指定")
-        asof = m.group(1)
+        asof = norm_date(m.group(1))
 
     with get_connection() as conn:
         payload = build_window_payload(conn, asof, args.days)
@@ -856,7 +861,7 @@ def _parse_review(text: str) -> Optional[list[dict]]:
 
 
 def _review_hint(text: str) -> str:
-    m = re.search(r"^#+\s*一句话盘面判断\s*$(.*?)(?=^#)", text, re.S | re.M)
+    m = re.search(r"^#+\s*一句话盘面判断\s*$(.*?)(?=^#|\Z)", text, re.S | re.M)
     if m:
         body = " ".join(line.strip() for line in m.group(1).splitlines() if line.strip())
         if body:
@@ -899,6 +904,7 @@ def cmd_backfill_draft(args: argparse.Namespace) -> int:
     }
     text = json.dumps(out_payload, ensure_ascii=False, indent=2)
     if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out).write_text(text + "\n", encoding="utf-8")
         _print_json({"ok": True, "out": args.out, "count": len(reviews)})
     else:
@@ -942,7 +948,10 @@ def main() -> int:
     p.set_defaults(func=cmd_backfill_draft)
 
     args = parser.parse_args()
-    return args.func(args)
+    try:
+        return args.func(args)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
 
 
 if __name__ == "__main__":

@@ -13,24 +13,19 @@ defaults:
   user_agent: "ch-gpu-compute-monitor/1.0 (research; contact via repo owner)"
 
 sources:
-  ornn:
+  # OCPI 已下线，仅允许 backfill.py 从指定本地快照重放。指数按家族单独保存。
+  silicondata:
     enabled: true
     priority: P0
-    role: transaction_anchor
-    base_url: "https://api.ornnai.com"
-    auth: none                     # 匿名可用，按 IP 限频；有 key 可解锁全历史与更多 SKU
-    api_key_env: ORNN_API_KEY      # 可选；设了就带上，解锁 3 个月以外的历史
-    endpoints:
-      gpu_types_free: "/api/gpu-types-free"
-      gpu_types: "/api/gpu-types"
-      current: "/api/gpu/{gpu}"                       # 小时级实时值
-      daily_index_all: "/api/daily-index/all"         # 全部 SKU 的最新结算日
-      history: "/api/gpu/{gpu}/index-history"         # 日度结算历史
-    # 唯一有历史接口的源：无 key 时被钳到滚动 3 个月（实测 92 个日度点），
-    # 正好盖住首页的 90D 窗口，所以这一路上线当天就有完整曲线。
+    role: rental_benchmark
+    mode: mcp
+    token_env: SILICONDATA_MCP_TOKEN
     has_history_api: true
-    free_tier_history_days: 92
-    notes: "settled daily = T-1 收盘；current = 小时级实时。两者不能混进同一条序列。"
+    history_days: 30
+    segments:
+      neo: [H100, H200, A100, B200, B300, MI300X]
+      hs: [H100, A100]
+    notes: "按授权读取。无令牌或无权限时报告缺口，不回退到旧接口或抓网页。"
 
   vast:
     enabled: true

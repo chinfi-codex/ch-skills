@@ -323,6 +323,30 @@ def save_prices(rows: Iterable[Dict[str, Any]]) -> int:
     return _upsert(PRICE_TABLE, PRICE_COLUMNS, PRICE_KEY, rows)
 
 
+def insert_price_history(rows: Iterable[Dict[str, Any]], run: Dict[str, Any]) -> int:
+    """只补空缺。与采集记录同一事务，重复运行不覆盖原价、质量标志或血缘。"""
+    values = list(rows)
+    if not values or any(r["source"] != run["source"] for r in values):
+        raise ValueError("历史批次不能为空或混合来源")
+    sql = adapt_sql(
+        f"INSERT INTO {PRICE_TABLE} ({', '.join(PRICE_COLUMNS)}) "
+        f"VALUES ({', '.join(['?'] * len(PRICE_COLUMNS))}) "
+        f"ON CONFLICT ({', '.join(PRICE_KEY)}) DO NOTHING"
+    )
+    with get_connection() as conn:
+        cur = conn.cursor()
+        inserted = 0
+        for row in values:
+            cur.execute(sql, tuple(row.get(c) for c in PRICE_COLUMNS))
+            inserted += cur.rowcount
+        record = dict(run, price_rows=inserted)
+        cur.execute(adapt_sql(
+            f"INSERT INTO {RUN_TABLE} ({', '.join(RUN_COLUMNS)}) "
+            f"VALUES ({', '.join(['?'] * len(RUN_COLUMNS))})"
+        ), tuple(_encode(c, record.get(c)) for c in RUN_COLUMNS))
+    return inserted
+
+
 def save_supply(rows: Iterable[Dict[str, Any]]) -> int:
     return _upsert(SUPPLY_TABLE, SUPPLY_COLUMNS, SUPPLY_KEY, rows)
 

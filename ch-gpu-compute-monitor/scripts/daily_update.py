@@ -18,7 +18,7 @@ import argparse
 import json
 import subprocess
 import sys
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict
 
@@ -34,7 +34,7 @@ def run(cmd: list) -> Dict[str, Any]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="GPU 算力监控每日流水线")
-    parser.add_argument("--date", default=date.today().isoformat())
+    parser.add_argument("--date", default=datetime.now(timezone.utc).date().isoformat())
     parser.add_argument("--window", type=int, default=90)
     parser.add_argument("--skip-collect", action="store_true")
     parser.add_argument("--sources", default=None)
@@ -57,13 +57,14 @@ def main() -> int:
 
     # 采集全挂时指标层拿不到当日数据，但不该因此让整条流水线静默成功
     metrics_ok = steps[-1]["returncode"] == 0 and evidence_path.exists()
+    pipeline_ok = metrics_ok and all(step["returncode"] == 0 for step in steps)
     snapshot: Dict[str, Any] = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "obs_date": obs_date,
         "window_days": args.window,
         "evidence_path": str(evidence_path.relative_to(SKILL_ROOT)),
         "steps": steps,
-        "ok": metrics_ok,
+        "ok": pipeline_ok,
     }
     if metrics_ok:
         evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
@@ -111,7 +112,7 @@ def main() -> int:
     out.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({k: v for k, v in snapshot.items() if k != "steps"},
                      ensure_ascii=False, indent=2))
-    return 0 if metrics_ok else 1
+    return 0 if pipeline_ok else 1
 
 
 if __name__ == "__main__":

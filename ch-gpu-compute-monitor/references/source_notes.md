@@ -3,6 +3,26 @@
 各节标明直连实测日期，不把历史实测当成今天仍然成立的事实。文档会过时，
 所以每条都写明"实测到的样子"和"结构变了会怎样表现"。
 
+## 2026-12-17 从 Ornn 切换至 Silicon Data
+
+- **本地停用 Ornn 在线采集**。日采、默认回填、健康度和评分已移除这一来源。
+  旧 `transaction_index` 留在库内，`transaction_live` 不进日线。离线导入只认原始 OCPI 日结存档和既有型号映射。
+- **存档验收**。2026-09-18 至 2026-12-16 共 7 × 90 个观测。456 条与旧库一致，
+  插入 B300 的 90 条和其余六个型号各 14 条。快照位于主仓 `raw/archive/ornn/`，采集日志保留绝对路径。
+- **现行指数源**。使用 [Silicon Data 官方 MCP](https://docs.silicondata.com/products/mcp)
+  的 `get_gpu_index`，服务端公开授权范围为 `gpu_index:read`。匿名实测 HTTP 401。
+  [Basic 门户](https://www.silicondata.com/pricing) 显示 30 天历史，付费计划提供 REST API。
+  尚未验证 Basic 登录后的工具、市场或具体返回格式。按实际订阅和[授权条款](https://www.silicondata.com/terms-of-use)使用，禁止把网页内容抓取入库。
+- **申请范围**。NeoCloud 试取 H100、H200、A100、B200、B300、MI300X，HyperScaler 试取 H100、A100。
+  这 8 组只表示配置。先检查工具参数和可用型号，再核验响应中的家族、市场、日期和价格。
+  按 `source=silicondata`、`price_type=rental_index`、市场、家族分别存放，负值和空值视作未发布，绝不插值。
+  缺少型号或市场回显则跳过该组。无授权时不回退到 Ornn 或网页。
+- **授权**。经用户允许后，`backfill.py --source silicondata --login --dry-run` 会在官方服务注册
+  本次 OAuth 客户端，使用 localhost 回调及 PKCE，只取 GPU 只读权限。交互模式不缓存令牌。
+  正式写入前须确认有保存权，自动任务从运行环境取得有效令牌，不从浏览器提取凭证。
+- **图表**。Silicon Data 家族基准分市场展示，DataCrunch 单卡按需价单列，OCPI 在历史折叠区。
+  当前跨平台中位数和评分仅使用已启用的可比报价。新源未验证时显示授权或首采待验证。
+
 ## 2026-10-29 增量核对：B300、更多 SKU 与样本扩容
 
 - **Ornn 免费名单已从 5 个增至 6 个**，新增 `RTX PRO 6000 WS`；匿名
@@ -54,17 +74,6 @@
   SKU 查询不能直接算 offer 份额、供给数或分位数变化；指标层通过 fingerprint 拒绝
   这种伪变化，不从新口径反写旧历史。
 
-## Ornn OCPI（P0，成交价锚）
-
-- **正确的地址**：API base 是 `https://api.ornnai.com`，公开文档在 `https://dashboard.ornnai.com/docs`，取 key 与全量文档在 `data.ornn.com`。PRD 附录里写的 `index.ornn.com/docs` 打不开。
-- **匿名可用**，按 IP 限频。日频 1 次完全够。设了 `ORNN_API_KEY` 会带上，解锁全历史与更多 SKU。
-- **免费层给滚动 3 个月日度历史**（实测 92 个点），正好覆盖首页要的 90D 窗口。**这是全项目唯一一个有历史接口的源**：它上线当天就是完整曲线，而 Vast/Runpod 只能从首次采集当天往后长。报告里必须说清这个不对称，别让读者以为几条线同龄。
-- 2026-08-25 的免费名单五个 SKU 当时全部登记在册：三个主力 `B200` / `H200` / `H100 SXM`，外加两个参照系 `A100 SXM4`（上一代的价格地板）与 `RTX 5090`（消费级溢出产能的温度计）。后两个不进首页三型号同屏，但它们的 90 天历史一分钱不多花，拿来判断"高端在涨是不是整条曲线在涨"很有用。
-- 注意标识是 `H100 SXM` 带空格，不是 `H100`。
-- 文档明确要求**不要把免费 SKU 名单写死**，每次从 `/api/gpu-types-free` 拉。采集器就是这么做的。
-- `daily-index` 是 T-1 结算，`/api/gpu/:name` 是小时级实时。**今天的跨平台中枢结构性地不含 Ornn**——这不是故障。
-- 结构变了会怎样：`success` 不为 true 或 `data` 不是数组时直接抛错，当天该源记为缺采。
-
 ## Vast.ai（P0，现货深度）
 
 - **没有历史接口。** `bundles` 只回"此刻"的挂牌快照，翻不出昨天。所以 Vast 的所有序列都从首次采集当天开始，补不回去——这不是实现偷懒，是接口不存在（`/bundles/history` 之类的路径实测都是 404 或要登录）。
@@ -115,7 +124,7 @@
    只有 `view=day|week|month` 有用。别以为能靠参数回填历史。
 5. **`view=day` 给的是已结算的 T-1**。相隔 20 分钟的两次快照逐行完全一致
    （总量都是 18,352,911,061,978），说明那一天是冻结的、不是滚动 24 小时累加。
-   与 Ornn 的 T-1 UTC 结算天然同日。**日切是否严格卡在 UTC 午夜尚未验证**，
+   与其他价格序列比较时按日对齐。**日切是否严格卡在 UTC 午夜尚未验证**，
    要跨日采集后回看，所以证据包里照样报 `alignment_lag_days`。
 6. **未匹配的 0.43% 主要是 embedding / rerank / STT / 图像视频模型**，
    它们本来就不按 token 对价。记进 `unmapped` 供审计，不静默丢。
@@ -194,7 +203,7 @@ grouping / by / level / dimension / limit 五个参数试过，都不改变返�
 | 变量 | 必需性 | 说明 |
 |---|---|---|
 | `ALPHA_PG_URL` | 必需 | PostgreSQL 连接串，走 `shared/data/db_core.py` 统一契约 |
-| `ORNN_API_KEY` | 可选 | 解锁 3 个月以外的历史与更多 SKU |
+| `SILICONDATA_MCP_TOKEN` | 指数日采必需 | 带 `gpu_index:read` 的有效 OAuth 令牌 |
 | `VAST_API_KEY` | 可选 | 匿名限频更紧，有 key 更稳 |
 | `RUNPOD_API_KEY` | 可选 | 同上 |
 

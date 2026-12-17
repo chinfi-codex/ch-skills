@@ -2,9 +2,8 @@
 """把证据包渲染成单页 GPU 算力监控 Dashboard（自包含 HTML，无外部依赖）。
 
 这是 PRD §5 要的那个东西：一屏之内回答「不同代际的价格在怎么变、供给是否
-同步松紧」，不设 GPU selector、不设时间范围切换。窗口只管成交价（固定 90 天，
-Ornn 自带滚动 3 个月历史，掉出窗口的点明天还能重取）；供给与 token 两条序列
-没有历史接口、补不回去，一律画全部历史。
+同步松紧」，不设 GPU selector、不设时间范围切换。价格按来源与市场独立显示，
+供给与 token 序列使用全部历史。
 
 脑 / 手边界在这里体现得最清楚：
   * 判断（整体结论、每个型号的状态与一句话依据）由模型写在报告 Markdown 的
@@ -272,7 +271,7 @@ def span_hint(series: List[Dict[str, Any]], *, prefix: str = "全部历史") -> 
     """一条「画的是哪一段」的说明。
 
     补不回去的序列画的是全部历史而不是 90 天窗口，页面上必须写清楚——
-    否则读者会拿它跟旁边那张 90 天成交价曲线当同一个时间轴读。
+    价格窗口与供给历史的起止日可能不同。
     """
     days = sorted({p["date"] for s in series for p in (s.get("points") or [])})
     if not days:
@@ -511,7 +510,8 @@ def signed_pct(value: float) -> str:
 
 def render_price_panel(ev: Dict[str, Any], notes: Dict[str, Any]) -> str:
     colors = {
-        "B200": "var(--gpu-b200)", "H200 SXM": "var(--gpu-h200)",
+        "H100": "var(--gpu-h100)", "H200": "var(--gpu-h200)", "A100": "var(--pos)",
+        "MI300X": "var(--cyan)", "B200": "var(--gpu-b200)", "H200 SXM": "var(--gpu-h200)",
         "H100 SXM": "var(--gpu-h100)", "B300": "var(--violet)",
         "GB300": "var(--orange)", "A100 SXM4": "var(--pos)",
         "A100 SXM4 40GB": "var(--warn)", "L40S": "var(--cyan)",
@@ -530,28 +530,39 @@ def render_price_panel(ev: Dict[str, Any], notes: Dict[str, Any]) -> str:
                        "points": points})
         colors.setdefault(model, "var(--violet)")
 
-    body = line_chart(series, unit_prefix="$", colors=colors, time_scale=True,
-                      wide_labels=True, aria="GPU 多源汇总价格趋势")
-    body += ('<div class="footnote">同型号 Ornn 与 DataCrunch 一源一票，同日取中位数；'
-             '单源日使用现有源，不用其他日期补齐。Vast 与 Runpod 只在下方记录，不进入此图。</div>')
+    sections = []
+    indices = ev.get("index_trends", [])
+    if not any(t["source"] == "silicondata" for t in indices):
+        sections.append('<div class="empty">Silicon Data 暂无可核验指数，请查看数据源状态。</div>')
+    for segment, title in [("neocloud", "Silicon Data · 专业 GPU 云"),
+                           ("hyperscaler", "Silicon Data · 超大规模云")]:
+        lines = [{"name": t["gpu_model"], "label": t["gpu_model"], "points": t["points"]}
+                 for t in indices if t["source"] == "silicondata" and t["market_segment"] == segment]
+        if lines:
+            last = max(line["points"][-1]["date"] for line in lines)
+            sections.append(f'<h3>{title} · 最新观测 {esc(last)}</h3>')
+            sections.append(line_chart(lines, unit_prefix="$", colors=colors, time_scale=True,
+                                       allow_single=True, wide_labels=True, aria=title))
 
-    refs = {m: b for m, b in (ev.get("reference_models") or {}).items()
-            if b.get("window_change_pct") is not None}
-    if refs:
-        bits = "　·　".join(
-            f"{esc(m)} {pct(b.get('window_change_pct'))}" for m, b in refs.items())
-        body += f'<div class="footnote">参照系 90D　{bits}</div>'
-
-    anchor = ""
-    first = (ev.get("models") or {}).get(ORDER[0]) or {}
-    cross = first.get("cross_platform_median") or {}
-    if cross.get("anchor_date"):
-        lag = cross.get("anchor_lags_raw_latest_days")
-        anchor = f"锚定 {cross['anchor_date']}" + (f"（比日历日晚 {lag} 天）" if lag else "")
+    if series:
+        last = max(line["points"][-1]["date"] for line in series)
+        sections.append(f'<h3>DataCrunch · 单卡按需挂牌 · 最新观测 {esc(last)}</h3>')
+        sections.append(line_chart(series, unit_prefix="$", colors=colors, time_scale=True,
+                                   wide_labels=True, aria="DataCrunch 单卡按需挂牌"))
+    archived = [{"name": t["gpu_model"], "label": t["gpu_model"], "points": t["points"]}
+                for t in indices if t["source"] == "ornn" and t["archived"]]
+    if archived:
+        last = max(line["points"][-1]["date"] for line in archived)
+        sections.append(f'<details><summary>Ornn OCPI 历史存档 · 截至 {esc(last)} · 已停采</summary>')
+        sections.append(line_chart(archived, unit_prefix="$", colors=colors, time_scale=True,
+                                   wide_labels=True, allow_single=True, aria="OCPI 历史日结"))
+        sections.append('</details>')
+    sections.append('<div class="footnote">单位为美元 / GPU 小时。家族租金指数、单卡挂牌与历史成交分别展示，指数与存档均不参与当前评分。</div>')
+    body = "".join(sections)
     return f"""<section class="panel">
   <div class="sec-head">
-    <div><strong>市场成交价趋势</strong></div>
-    <div class="sec-hint">{esc(anchor)}</div>
+    <div><strong>租金指数与挂牌价趋势</strong></div>
+    <div class="sec-hint">按来源和市场独立展示</div>
   </div>
   {body}
   {panel_note(notes, "price")}
@@ -649,8 +660,6 @@ def render_reference_matrix(ev: Dict[str, Any]) -> str:
                 status = ("无现货" if supply.get("quality_flag") == "no_stock"
                           else supply.get("stock_status") or "库存未知")
                 evidence.append(f"Runpod {status}")
-        if block.get("window_change_pct") is not None:
-            evidence.append(f"Ornn 90D {pct(block['window_change_pct'])}")
         rows.append(
             f'<tr><td>{esc(model)}</td>'
             f'<td>{esc(" · ".join(market) if market else "暂无")}</td>'
@@ -1270,16 +1279,20 @@ def render_sources(ev: Dict[str, Any]) -> str:
             cls, text = "ok", "● 已采集"
         elif status == "empty":
             cls, text = "warnc", "○ 无数据行"
+        elif status == "unverified":
+            cls, text = "warnc", "○ 授权或首采待验证"
+        elif status == "partial":
+            cls, text = "warnc", "○ 部分市场缺数"
         else:
             cls, text = "bad", "● 采集失败"
-        if not row.get("fresh"):
-            text += "（不新鲜）"
+        if status == "ok" and not row.get("fresh"):
+            cls, text = "warnc", "○ 仅有历史观测"
         meta = f"{row.get('price_rows') or 0}P / {row.get('supply_rows') or 0}S"
         # 需求端的源一行价格都没有，只有 token 行；不显示出来会看着像空跑
         if row.get("token_rows"):
             meta += f" / {row['token_rows']}T"
-        if row.get("age_days") is not None:
-            meta += "　今日" if row["age_days"] == 0 else f"　{row['age_days']}d 前"
+        if row.get("last_obs_date") and status in ("ok", "partial"):
+            meta += f"　截至 {row['last_obs_date']}"
         cards.append(
             f'<div class="src"><b>{esc(row.get("source"))}</b>'
             f'<span class="dim"> {esc(row.get("priority") or "")}</span>'
@@ -1304,7 +1317,7 @@ def build_html(ev: Dict[str, Any], verdict: Dict[str, Any],
     report_date = report_date or date.today().isoformat()
     window = ev.get("window_days", 90)
     health = ev.get("source_health") or []
-    ok = sum(1 for h in health if h.get("status") in ("ok", "empty"))
+    ok = sum(1 for h in health if h.get("status") == "ok" and h.get("fresh"))
     stamp = (ev.get("generated_at") or
              datetime.now(timezone.utc).isoformat())[:16].replace("T", " ")
     models = ev.get("models") or {}
@@ -1321,11 +1334,11 @@ def build_html(ev: Dict[str, Any], verdict: Dict[str, Any],
 <main class="wrap">
   <header class="hd">
     <div>
-      <div class="eyebrow">全型号总览 · 成交价最近 {esc(window)} 天 · 供给与 token 全部历史 · 不设型号与时间切换</div>
+      <div class="eyebrow">全型号总览 · 价格最近 {esc(window)} 天 · 供给与 token 全部历史 · 不设型号与时间切换</div>
       <h1>GPU Compute Price &amp; Supply Monitor</h1>
-      <div class="sub">成交价 × 标准报价 × 可用供给 × 推理 token 量价 → 算力供需与下游需求的边际变化</div>
+      <div class="sub">租金指数 × 标准报价 × 可用供给 × 推理 token 量价 → 算力供需与下游需求的边际变化</div>
     </div>
-    <div class="stamp">报告日 {esc(report_date)} · 数据截止 {esc(asof)} · 数据源 {ok}/{len(health)} · UTC {esc(stamp)}</div>
+    <div class="stamp">报告日 {esc(report_date)} · 统计截至 {esc(asof)} · 近期有效源 {ok}/{len(health)} · UTC {esc(stamp)}</div>
   </header>
   {render_verdict(verdict, models)}
   <div class="stack">{render_price_panel(ev, notes)}</div>
@@ -1370,8 +1383,8 @@ def main() -> int:
         "panel_notes": [k for k in PANEL_KEYS if (verdict.get("panels") or {}).get(k)],
         "panel_notes_over_limit": over_length_notes(verdict.get("panels") or {}),
         "models_charted": [m for m in ORDER
-                           if ((((ev.get("models") or {}).get(m) or {}).get("by_source") or {})
-                               .get("ornn", {}).get("transaction_index", {}).get("series"))],
+                           if len(ev["models"][m].get("display_trend", [])) >= 2],
+        "index_series": len(ev.get("index_trends", [])),
         "sources": {h["source"]: h["status"] for h in ev.get("source_health") or []},
     }, ensure_ascii=False, indent=2))
     return 0

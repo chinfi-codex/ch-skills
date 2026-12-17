@@ -46,10 +46,9 @@ CONFIG_DIR = SCRIPT_DIR.parent / "config"
 #   transaction_live —— 小时级实时值，和日度结算不同频，混进去会让当日点跳动
 #   committed_3m     —— 承诺期价，和按需价差 20%+，混进去会假装成降价
 #   spot             —— 可抢占档，单独算折价，不进中枢
-CORE_PRICE_TYPES = ("transaction_index", "offer_median", "on_demand")
+CORE_PRICE_TYPES = ("offer_median", "on_demand")
 # 观察层只给每个来源一条明确的趋势口径，不把挂牌、spot、最低 offer 混成中枢。
 REFERENCE_TREND_TYPES = (
-    ("ornn", "transaction_index", "default"),
     ("runpod", "on_demand", "community"),
     ("vast", "offer_min", "on_demand"),
     ("datacrunch", "on_demand", "1gpu"),
@@ -59,8 +58,7 @@ CHANGE_WINDOWS = (("1d", 1), ("7d", 7), ("30d", 30))
 # 供给与 token 是两条补不回去的序列：Vast / Runpod 只回当下快照，OpenRouter 的
 # 日榜也没有历史接口，它们只能从首次采集当天往后长。90 天窗口一旦滚过它们的
 # 起点，掐掉的那一段就是**永久丢失**的——没有任何办法再取回来。所以这两类
-# 一律读到底、出到底，窗口只管成交价（Ornn 自带滚动 3 个月历史，掉出窗口的点
-# 明天还能重新取到）与各种 *_change_pct 的比较基准。
+# 供给和 token 保留全历史，租金指数与标准报价按各自口径显示。
 FULL_HISTORY_START = "2000-01-01"
 FULL_HISTORY_SCOPE = "full_history"
 
@@ -108,8 +106,13 @@ class Evidence:
         self.asof = asof
         self.window = window
         self.start = (date.fromisoformat(asof) - timedelta(days=window + 45)).isoformat()
-        self.prices = [r for r in db_adapter.read_prices(self.start, asof)
-                       if _f(r.get("price_usd_gpu_hour")) is not None]
+        rows = [r for r in db_adapter.read_prices(self.start, asof)
+                if _f(r.get("price_usd_gpu_hour")) is not None]
+        # 家族级租赁基准、退役前日结和当前 SKU 报价各自独立。
+        self.index_rows = [r for r in rows if (r["source"], r["price_type"]) in {
+            ("silicondata", "rental_index"), ("ornn", "transaction_index")}]
+        self.prices = [r for r in rows if r["source"] not in ("ornn", "silicondata")
+                       and self.sources_cfg.get(r["source"], {}).get("enabled")]
         # 供给读到底：见 FULL_HISTORY_START，序列补不回去，掐头等于永久丢失
         self.supply = db_adapter.read_supply(FULL_HISTORY_START, asof)
         self.runs = db_adapter.read_runs(self.start, asof)
@@ -252,10 +255,7 @@ class Evidence:
             series[day] = percentile(sorted(votes), 0.5)
             contributors[day] = sorted(per_source)
         basis = {day: "+".join(names) for day, names in contributors.items()}
-        # 锚点不一定是最后一天。Ornn 是 T-1 结算，所以"今天"的中枢常常只剩
-        # runpod+vast，拿它去比昨天的 ornn-only 中枢，跌出来的百分比全是口径差。
-        # 改成：取最近 14 天里出现最多的那个口径（modal basis），锚在该口径下
-        # 最新的一天，再在同口径内做同期比较。
+        # 在最近 14 天取最常出现的来源组合，以免采集缺口造成虚假涨跌。
         anchor_date, modal_basis = self._modal_basis_anchor(basis)
         out = self.changes(series, basis=basis, anchor_date=anchor_date)
         out["anchor_date"] = anchor_date
@@ -541,12 +541,19 @@ class Evidence:
 
         widest = None
         for entry in discount_block:
+            if not self._recent(entry.get("latest_date")):
+                continue
             delta = entry.get("delta_vs_30d_avg_pct_points")
             if delta is not None and (widest is None or delta > widest):
                 widest = delta
         add("discount", "discount_widening_vs_30d", widest, "discount_delta_pct", -1)
 
         history_days = price_block.get("window_points", 0)
+        if not self._recent(price_block.get("anchor_date")):
+            blockers.append("挂牌价可比日期已过期或无观测")
+        if not any(self._recent((supply_block[key].get("latest") or {}).get("date"))
+                   for key in ("offer_share", "available_gpu_count")):
+            blockers.append("可用供给已过期或无观测")
         if history_days < cfg["min_history_days"]:
             blockers.append(
                 f"跨平台中枢只有 {history_days} 个观测日，少于 {cfg['min_history_days']} 天门槛，"
@@ -590,12 +597,26 @@ class Evidence:
                 "读之前先看 components 里每一项的 raw_pct 与在场情况。"),
         }
 
+    def _recent(self, day: Optional[str], *, weekdays: bool = False) -> bool:
+        if not day:
+            return False
+        cutoff = date.fromisoformat(self.asof) - timedelta(days=1)
+        if weekdays:
+            while cutoff.weekday() >= 5:
+                cutoff -= timedelta(days=1)
+        return cutoff.isoformat() <= day <= self.asof
+
     # ---------- 告警 ----------
     def alerts(self, model: str, price_block: Dict[str, Any],
                supply_block: Dict[str, Any], discount_block: List[Dict[str, Any]]
                ) -> List[Dict[str, Any]]:
         cfg = self.thresholds["alerts"]
         fired: List[Dict[str, Any]] = []
+        stock_days = supply_block["stock_status"].get("history") or []
+        stock_date = stock_days[-1]["date"] if stock_days else None
+        recent_discounts = [e["delta_vs_30d_avg_pct_points"] for e in discount_block
+                            if self._recent(e["latest_date"])
+                            and e["delta_vs_30d_avg_pct_points"] is not None]
         values = {
             "cross_platform_median_7d_pct": _usable_pct(price_block.get("changes", {}).get("7d")),
             "cross_platform_median_30d_pct": _usable_pct(price_block.get("changes", {}).get("30d")),
@@ -603,12 +624,13 @@ class Evidence:
                 supply_block["offer_share"].get("changes", {}).get("7d")),
             "stock_status_rank_change_days": (
                 supply_block["stock_status"]["consecutive_days_at_latest"]
-                if supply_block["stock_status"]["latest"] else None),
-            "spot_discount_vs_30d_avg_pct_points": max(
-                [e["delta_vs_30d_avg_pct_points"] for e in discount_block
-                 if e.get("delta_vs_30d_avg_pct_points") is not None] or [None]
-            ) if discount_block else None,
+                if self._recent(stock_date) else None),
+            "spot_discount_vs_30d_avg_pct_points": max(recent_discounts, default=None),
         }
+        if not self._recent(price_block.get("anchor_date")):
+            values["cross_platform_median_7d_pct"] = values["cross_platform_median_30d_pct"] = None
+        if not self._recent((supply_block["offer_share"].get("latest") or {}).get("date")):
+            values["offer_share_7d_pct"] = None
         for rule in cfg["rules"]:
             if cfg.get("direction") == "loosening_only" and rule["id"].endswith(
                     ("spike", "rise", "contraction")):
@@ -789,9 +811,7 @@ class Evidence:
 
         loosening, tightening = run_for("loosening"), run_for("tightening")
 
-        # 参考日不取最后一天。Ornn 是 T-1 结算，「今天」那一行的价格序列必然
-        # 是空的，拿它报 blockers 会写成「在场价格序列 0 条」，读起来像全挂了。
-        # 取最近一个真的有序列在场的日子。
+        # 以最近实际有观测的日子为准。
         ref_day = next((d for d in reversed(days)
                         if tally[d]["price_series_live"] or tally[d]["supply_series_live"]),
                        None)
@@ -811,7 +831,9 @@ class Evidence:
                     f"（{ref_day}），凑不满 {need_supply} 类同向信号的门槛")
 
         verdict = "none"
-        if loosening["confirmed"]:
+        if ref_day and not self._recent(ref_day):
+            blockers.append(f"有效观测仅截至 {ref_day}，不判定当前拐点")
+        elif loosening["confirmed"]:
             verdict = "loosening"
         elif tightening["confirmed"]:
             verdict = "tightening"
@@ -840,7 +862,7 @@ class Evidence:
         历史行仍然留着（历史观测要能追溯），但不该继续出现在"今天缺了谁"的
         面板上——否则一个早就移除的源会永远显示成红色的采集失败。
         """
-        configured = set(self.sources_cfg)
+        configured = {k for k, v in self.sources_cfg.items() if v.get("enabled")}
         out = []
         for row in db_adapter.latest_run_per_source():
             if row["source"] not in configured:
@@ -863,8 +885,13 @@ class Evidence:
                 "latency_ms": row.get("latency_ms"),
                 "error": row.get("error"),
                 # 超过 1 天没有新观测就不能再当成"最新"用
-                "fresh": age is not None and age <= 1 and row.get("status") in ("ok", "empty"),
+                "fresh": (self._recent(obs, weekdays=row["source"] == "silicondata")
+                          and row.get("status") == "ok"),
             })
+        if "silicondata" in configured and not any(r["source"] == "silicondata" for r in out):
+            out.append({"source": "silicondata", "priority": "P0", "mode": "mcp",
+                        "role": "rental_benchmark", "status": "unverified", "fresh": False,
+                        "last_obs_date": None, "age_days": None, "price_rows": 0})
         return sorted(out, key=lambda r: (r.get("priority") or "Z", r["source"]))
 
     def generation_premium(self, medians: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -929,62 +956,43 @@ class Evidence:
             })
         return trends
 
-    def consensus_trend(self, model: str) -> List[Dict[str, Any]]:
-        """图表汇总口径：同型号 Ornn + DataCrunch 一源一票，同日取中位数。"""
-        allowed = {("ornn", "transaction_index", "default"),
-                   ("datacrunch", "on_demand", "1gpu")}
-        by_day: Dict[str, Dict[str, Dict[str, Any]]] = defaultdict(dict)
-        for trend in self.reference_trends(model):
-            source_key = (trend["source"], trend["price_type"], trend["market_segment"])
-            if source_key not in allowed:
+    def index_trends(self) -> List[Dict[str, Any]]:
+        """每个市场和指纹单独成线，不参与挂牌价中位数、供需评分及拐点确认。"""
+        groups = defaultdict(dict)
+        start = (date.fromisoformat(self.asof) - timedelta(days=self.window)).isoformat()
+        for r in self.index_rows:
+            day = _d(r["obs_date"])
+            if r["quality_flag"] != "ok" or not start <= day <= self.asof:
                 continue
-            for point in trend["points"]:
-                by_day[point["date"]][trend["source"]] = point
+            key = (r["source"], r["gpu_model"], r["market_segment"], r["region"],
+                   r["price_type"], r.get("query_fingerprint") or "")
+            groups[key][day] = float(r["price_usd_gpu_hour"])
         out = []
-        for day in sorted(by_day):
-            per_source = by_day[day]
-            values = [point["value"] for point in per_source.values()]
-            if not values:
-                continue
-            out.append({
-                "date": day, "value": round(percentile(values, 0.5), 6),
-                "source_count": len(values), "sources": sorted(per_source),
-                "quality_flag": ("archived" if all(
-                    point.get("quality_flag") == "archived"
-                    for point in per_source.values()) else "ok"),
-            })
+        for (source, model, segment, region, price_type, fp), by_day in sorted(groups.items()):
+            days = sorted(by_day)[-self.window:]
+            out.append({"source": source, "gpu_model": model, "market_segment": segment,
+                        "region": region, "price_type": price_type, "query_fingerprint": fp,
+                        "archived": source == "ornn", "first_date": days[0], "last_date": days[-1],
+                        "points": [{"date": d, "value": by_day[d]} for d in days]})
         return out
 
-    def reference_models(self) -> Dict[str, Any]:
-        """观察层 SKU 的轻量证据：Ornn 历史曲线 + 各源最新报价与供给。
+    def display_trend(self, model: str) -> List[Dict[str, Any]]:
+        """单卡标准按需挂牌，限最新一段同口径的 DataCrunch 报价。"""
+        series = [t for t in self.reference_trends(model)
+                  if t["source"] == "datacrunch" and t["region"] == "global"]
+        if not series:
+            return []
+        latest = max(series, key=lambda t: t["last_date"])
+        return [dict(p, source_count=1, sources=["datacrunch"]) for p in latest["points"]]
 
-        它们不进首页三型号同屏，也不参与评分和代际溢价。Ornn 参照系用于回答
-        高端涨价是单代际还是整条曲线；B300 等没有 Ornn 指数的型号也要保留
-        Runpod/Vast/DataCrunch 的最新报价、样本量与库存，不能采完却丢出证据包。
-        每个 quote 自带日期与口径，不在观察层另算跨平台中枢。
-        """
+    def reference_models(self) -> Dict[str, Any]:
+        """观察型号只展示可追溯的报价和供给，家族指数走独立面板。"""
         out: Dict[str, Any] = {}
         primary = set(self.catalog.primary_models)
         for model in self.catalog.all_models:
             if model in primary:
                 continue
             block: Dict[str, Any] = {"role": "reference_only"}
-            built = self.price_series(model, "ornn", "transaction_index")
-            if len(built["points"]) >= 2:
-                block.update(self.changes(built["points"]))
-                window_start = (date.fromisoformat(self.asof)
-                                - timedelta(days=self.window)).isoformat()
-                clipped = {k: v for k, v in built["points"].items()
-                           if window_start <= k <= self.asof}
-                block["series"] = [{"date": k, "value": round(v, 6)}
-                                   for k, v in sorted(clipped.items())]
-                if clipped:
-                    days = sorted(clipped)
-                    first, last = clipped[days[0]], clipped[days[-1]]
-                    block["window_change_pct"] = (
-                        round(pct_change(last, first), 4) if first else None)
-                    block["window_from"] = {"date": days[0], "value": round(first, 6)}
-
             latest_quotes: Dict[Tuple[str, str, str, str], Dict[str, Any]] = {}
             for row in self.prices:
                 if row["gpu_model"] != model or row["quality_flag"] in ("stale", "suspicious"):
@@ -1036,7 +1044,7 @@ class Evidence:
             trends = self.reference_trends(model)
             if trends:
                 block["trends"] = trends
-            display_trend = self.consensus_trend(model)
+            display_trend = self.display_trend(model)
             if display_trend:
                 block["display_trend"] = display_trend
             if len(block) > 1:
@@ -1875,7 +1883,7 @@ class Evidence:
                 "cross_platform_median": cross,
                 "by_source": by_source,
                 "trends": self.reference_trends(model),
-                "display_trend": self.consensus_trend(model),
+                "display_trend": self.display_trend(model),
                 "supply": supply,
                 "discounts": disc,
                 "quote_dispersion": self.quote_dispersion(model),
@@ -1892,12 +1900,13 @@ class Evidence:
         gpu_anchor = max(gpu_anchor_dates) if gpu_anchor_dates else None
 
         return {
-            "schema": "gpu-compute-monitor/evidence/1.1",
+            "schema": "gpu-compute-monitor/evidence/1.2",
             "asof": self.asof,
             "window_days": self.window,
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "models": per_model,
             "reference_models": self.reference_models(),
+            "index_trends": self.index_trends(),
             "generation_premium": self.generation_premium(medians),
             "token_market": self.token_market(gpu_anchor),
             "source_health": self.freshness(),

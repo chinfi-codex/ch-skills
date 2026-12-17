@@ -31,6 +31,7 @@ class GpuCatalogExpansionTest(unittest.TestCase):
             ("datacrunch", "B300 CC", "B300"),
             ("datacrunch", "GB300", "GB300"),
             ("ornn", "RTX PRO 6000 WS", "RTX PRO 6000 WS"),
+            ("ornn", "B300", "B300"),
             ("runpod", "NVIDIA RTX PRO 6000 Blackwell Server Edition",
              "RTX PRO 6000 Server"),
             ("runpod", "AMD Instinct MI300X OAM", "MI300X OAM"),
@@ -40,7 +41,7 @@ class GpuCatalogExpansionTest(unittest.TestCase):
         for source, raw_id, expected in cases:
             with self.subTest(source=source, raw_id=raw_id):
                 self.assertEqual(self.catalog.resolve(source, raw_id), expected)
-        self.assertIsNone(self.catalog.resolve("ornn", "B300"))
+        self.assertIsNone(self.catalog.resolve("ornn", "GB300"))
         self.assertEqual(self.catalog.resolve("vast", "A100 SXM4", gpu_ram_gb=39),
                          "A100 SXM4 40GB")
         self.assertEqual(self.catalog.resolve("vast", "A100 SXM4", gpu_ram_gb=80),
@@ -294,12 +295,14 @@ class ReferenceModelEvidenceTest(unittest.TestCase):
         self.assertEqual(dc["first_date"], "2026-08-31")
         self.assertEqual(len([t for t in trends if t["source"] == "vast"]), 2)
         summary = refs["B300"]["display_trend"]
-        self.assertEqual(summary[0]["value"], 6.25)
-        self.assertEqual(summary[0]["source_count"], 2)
+        self.assertEqual(summary[0]["value"], 7.5)
+        self.assertEqual(summary[0]["sources"], ["datacrunch"])
+        self.assertTrue(all(p["source_count"] == 1 for p in summary))
         self.assertEqual(summary[-1]["value"], 11.13)
         self.assertEqual(summary[-1]["source_count"], 1)
         html = render_price_panel({"reference_models": refs, "models": {}}, {})
-        self.assertIn("市场成交价趋势", html)
+        self.assertIn("租金指数与挂牌价趋势", html)
+        self.assertIn("Silicon Data 暂无可核验指数", html)
         self.assertIn("B300", html)
         self.assertNotIn("B300 DC", html)
         self.assertNotIn("Runpod 社区 OD", html)

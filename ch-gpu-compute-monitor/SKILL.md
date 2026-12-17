@@ -1,22 +1,22 @@
 ---
 name: ch-gpu-compute-monitor
-version: 1.0.0
+version: 1.1.0
 display_name: "GPU 算力价格与供给监控"
 display_name_en: "GPU Compute Price & Supply Monitor"
-description_zh: "跟踪 GPU 算力租赁的成交价、挂牌报价与可用供给，覆盖 B200/H200/H100 三个主力 SKU，并观察 B300、GB300、MI300X、RTX PRO 6000 等扩展型号；数据源包括 Vast、Runpod、DataCrunch、CoreWeave、Nebius、Ornn；同时跟踪推理 token 的需求量与价格结构，产出算力供需监控日报与 HTML Dashboard。"
-description_en: "Track GPU compute rental transaction prices, listed rates and available supply for core B200/H200/H100 SKUs plus B300, GB300, MI300X, RTX PRO 6000 and other reference models across Vast, Runpod, DataCrunch, CoreWeave, Nebius and Ornn, alongside inference token demand and price structure, and produce daily supply-demand reports with an HTML dashboard."
-description: 当用户要跟踪 GPU 算力租赁的价格与可用供给、判断算力供需是紧还是松、看 B200/H200/H100 的租金走势与代际溢价、查询 B300/GB300/MI300X/RTX PRO 6000 等扩展型号、比较 Vast/Runpod/DataCrunch/CoreWeave/Nebius 等平台的报价、观察 Ornn OCPI 成交价指数、判断 spot 折价与库存档位变化，或要生成 GPU 算力供需监控日报与 HTML Dashboard 时使用此 skill。适用提问包括“现在 H100 租金多少”“B200 价格在涨还是在跌”“B300 有哪些平台报价”“GPU 算力紧不紧张”“算力价格拐点到了吗”“Vast 上 H200 报价分布怎么样”“Runpod 库存什么情况”“B200 相对 H200 的溢价在收窄吗”“spot 折价扩大了吗”“出一份今天的算力监控日报”“把算力监控导成网页”，也用于跟踪推理需求端的 token 量与价——看 AI token 用量在涨还是在跌、token 价格跌里有多少是真降价多少是往便宜模型迁移、重建 OpenRouter 全站名义 spend、看付费与免费 token 的结构、判断算力涨价是真需求拉动还是供给收缩。适用提问还包括“AI token 用量涨了多少”“token 价格跌 20% 是真降价吗”“推理需求还在扩张吗”“下游收入池撑不撑得住这么贵的算力”，以及配置每日定时采集、回填历史 90 天数据、补录 CoreWeave/Nebius 挂牌价、排查某个数据源为什么没采到数。脚本只做采集、标准化、确定性统计与渲染；“这是不是真拐点、要不要采信这个信号”由模型判断。不覆盖 GPU 芯片二级市场买卖价、云厂商股票分析、推理毛利率与单位 token 成本地板（需人工吞吐表，尚未启用）；不给买卖建议、目标价或仓位。
+description_zh: "跟踪 GPU 算力租赁的家族指数、挂牌报价与可用供给，覆盖 B200/H200/H100 三个主力 SKU，并观察 B300、GB300、MI300X、RTX PRO 6000 等扩展型号；数据源包括 Vast、Runpod、DataCrunch、CoreWeave、Nebius、Silicon Data；同时跟踪推理 token 的需求量与价格结构，产出算力供需监控日报与 HTML Dashboard。"
+description_en: "Track GPU compute rental indices, listed rates and available supply for core B200/H200/H100 SKUs plus B300, GB300, MI300X, RTX PRO 6000 and other reference models across Vast, Runpod, DataCrunch, CoreWeave, Nebius and Silicon Data, alongside inference token demand and price structure, and produce daily supply-demand reports with an HTML dashboard."
+description: 当用户要跟踪 GPU 算力租赁的价格与可用供给、判断算力供需是紧还是松、看 B200/H200/H100 的租金走势与代际溢价、查询 B300/GB300/MI300X/RTX PRO 6000 等扩展型号、比较 Vast/Runpod/DataCrunch/CoreWeave/Nebius 等平台的报价、查询 Silicon Data 家族租金指数或 Ornn OCPI 历史存档、判断 spot 折价与库存档位变化，或要生成 GPU 算力供需监控日报与 HTML Dashboard 时使用此 skill。适用提问包括“现在 H100 租金多少”“B200 价格在涨还是在跌”“B300 有哪些平台报价”“GPU 算力紧不紧张”“算力价格拐点到了吗”“Vast 上 H200 报价分布怎么样”“Runpod 库存什么情况”“B200 相对 H200 的溢价在收窄吗”“spot 折价扩大了吗”“出一份今天的算力监控日报”“把算力监控导成网页”，也用于跟踪推理需求端的 token 量与价——看 AI token 用量在涨还是在跌、token 价格跌里有多少是真降价多少是往便宜模型迁移、重建 OpenRouter 全站名义 spend、看付费与免费 token 的结构、判断算力涨价是真需求拉动还是供给收缩。适用提问还包括“AI token 用量涨了多少”“token 价格跌 20% 是真降价吗”“推理需求还在扩张吗”“下游收入池撑不撑得住这么贵的算力”，以及配置每日定时采集、按来源回填历史数据、补录 CoreWeave/Nebius 挂牌价、排查某个数据源为什么没采到数。脚本只做采集、标准化、确定性统计与渲染；“这是不是真拐点、要不要采信这个信号”由模型判断。不覆盖 GPU 芯片二级市场买卖价、云厂商股票分析、推理毛利率与单位 token 成本地板（需人工吞吐表，尚未启用）；不给买卖建议、目标价或仓位。
 ---
 
 # GPU 算力价格与供给监控
 
 ## 目标
 
-1. **做什么**：两端各一套证据。**成本端**把「实际成交价、市场化报价、标准云报价、
+1. **做什么**：两端各一套证据。**成本端**把「家族租金指数、市场化报价、标准云报价、
    可用供给」四类放进同一个口径框架，识别 GPU 算力从紧缺、平衡到宽松的边际拐点，
    覆盖 B200 / H200 SXM / H100 SXM 三个 MVP SKU；**需求端**把推理 token 的量与价
    放进另一套口径，回答「算力这么贵，下游用量和付费跟不跟得上」。
-   成交价的趋势窗口固定 90 天；供给与 token 两条序列补不回去，一律出全部历史。
+   价格面板默认查看近 90 天内的实际观测。供给与 token 日度序列保留全部历史。
 2. **不做什么**：不覆盖 GPU 芯片二级市场买卖价、云厂商股票、推理毛利率与单位 token
    成本地板（要人工吞吐表，尚未启用）；不给买卖建议、目标价、仓位；
    不在脚本里下结论；不用前值冒充最新值。
@@ -24,23 +24,19 @@ description: 当用户要跟踪 GPU 算力租赁的价格与可用供给、判�
 
 ## 适用边界
 
-- **时区与结算**：所有日期按 UTC。Ornn 的日度指数是 T-1 结算，所以「今天」的跨平台中枢
-  结构性地不含 Ornn——这不是故障，报告里要说明锚定的是哪一天。
+- **时区与结算**。观测日用 UTC，Silicon Data 默认请求到昨日，按发布日保存。
+  写报告时分别注明指数、挂牌价和供给的最新观测日。超出时效的记录只用于看历史。
 - **单位**：成本端一律 USD / GPU·hour（整机报价除以 `node_gpu_count` 后入库，换算过程
   存在 `unit_basis` 里可审计）；需求端一律 USD / Mtok 与 tokens/day。
   **两套单位不许出现在同一个减法里**——把它们接起来要等成本地板（P1，未启用）。
 - **SKU 粒度**：canonical id 到 SKU 级（`H100 SXM` 而不是 `H100`）。同日 Runpod 的
   SXM/NVL/PCIe 实测差 35%，合并会让「价格中枢」随混样比例漂移。
-- **历史不同龄**：Ornn 是唯一有历史接口的源，免费层直接给滚动 3 个月日度历史，
-  上线当天就有 90 天曲线；Vast、Runpod 与 DataCrunch 只回当下快照，OpenRouter 的日榜同样没有
-  历史接口，序列只能从首次采集当天开始往后长，**补不回去**。**报告里必须讲清这个不对称。**
-- **窗口只管成交价**：90 天窗口的前提是「掉出窗口的点明天还能重新取回来」，
-  这只对 Ornn 成立。**可用供给、固定篮子真价格、混合价这三条一律出全部历史**——
-  它们一旦被窗口滚过去，掐掉的那一段是永久丢失的，而且序列越早的一段越珍贵
-  （首次采集日就是它的绝对起点）。供给面板会标出「全部历史 · 起止 · 天数」，
-  写报告时不要把它们和旁边那张 90 天成交价曲线当同一个时间轴读。
-  固定篮子与混合价**只出数不出图**：仪表盘给最新值与窗口变化，走势和两者之差
-  （mix_shift）由正文用数字讲。
+- **指数按家族分市场**。Silicon Data 的 H100、A100 等家族保留原名，NeoCloud 与
+  HyperScaler 分开。同名的 B200 也不与单一 SKU 报价取中位数。Ornn 已停采，
+  历史 OCPI 独立保留。两套指数均不参与挂牌价评分、折价或拐点判断。
+- **历史覆盖**。Basic 门户给 30 天指数历史，MCP 能力以登录后的订阅为准。
+  无授权或无发布值时保留缺口。Vast、Runpod、DataCrunch 和 OpenRouter 日榜主要靠逐日存档。
+  可用供给与 token 展示全部实采历史，混合价与固定篮子用指标格展示。
 - **脑 / 手边界**：脚本做采集、单位换算、分位数、变化率、折价、供给指数、评分算术、渲染。
   「这是不是真拐点、这个信号采不采信、缺的这块影响多大」全部由模型判断。
 - **token 历史是另一条序列**：日度模型级补不回去，但厂商级周度能回到 2025-09-01。
@@ -60,7 +56,7 @@ description: 当用户要跟踪 GPU 算力租赁的价格与可用供给、判�
 
 ### 四层价格 + 一层供给
 
-价格分四层：①市场成交价（Ornn OCPI）、②即时 Offer、③市场聚合报价（对 Offer 求分位数）、
+价格分四层：①家族租金基准（Silicon Data）、②即时 Offer、③市场聚合报价（对 Offer 求分位数）、
 ④标准云报价（on-demand / spot / preemptible / committed）。供给不是第五种价格，
 是横向指标，用来回答「价格在动，是需求变了还是供给变了」。
 
@@ -84,12 +80,10 @@ description: 当用户要跟踪 GPU 算力租赁的价格与可用供给、判�
 
 ### 参照系：不只看三个主力 SKU
 
-观察层与三个主力 SKU 分开入库、出证据，不改首页三型号同屏。`A100 SXM4`、`RTX 5090`
-与 `RTX PRO 6000 WS` 有 Ornn 90 天历史，用来判断高端上涨是单代际紧缺还是整条算力
-曲线都在抬。B300、GB300、MI300X、RTX 4090、L40S 等型号没有 Ornn 指数时，
-`reference_models` 仍给出 Runpod / Vast / DataCrunch 的最新报价、样本数与供给；
-每条报价保留自己的日期和口径，不在观察层硬算跨平台中枢。完整目录见
-`config/gpu_catalog.yaml`，各源实测覆盖见 `references/source_notes.md`。
+主力 SKU 与扩展型号分别给出 Runpod、Vast、DataCrunch 的报价和供给。
+`index_trends` 独立列出 Silicon Data 家族指数和退役的 Ornn 日结。
+B300 在 2026-12-16 结束的 OCPI 存档中有 90 个观测日，不能据此推断新源覆盖。
+报价与指数按各自日期和市场解读。详见 `references/source_notes.md`。
 
 ### 需求端：量和价要一起看，价还要拆成两半
 
@@ -128,14 +122,9 @@ stealth 模型在免费放量，它进出榜单就能让总量凭空跳一大截
 
 ## 工作流程
 
-0. **首次部署先回填**：`python scripts/backfill.py`。两路历史一次拉满——Ornn 的 90 天
-   日度成交价，以及 OpenRouter 的**厂商级周度量**（51 个已结算周，回到 2025-09-01，
-   落进 `token_volume_history`）。逐条报出实际覆盖到哪天、多少个点、有没有缺口。
-   之后这两条历史由每日采集自动续上：Ornn 自带 `--history-days 120` 重拉，
-   OpenRouter 周度量在采集 openrouter 时全量重取并幂等 upsert（最后一个未结算周
-   会被丢弃，所以结构史最新点天然停在上一完整周）。backfill 只在补采集空洞时再跑。
-   **注意 token 的历史与日度序列不是一条线**：口径不同（实测同日
-   各厂商比值 1.42–1.75，非常数倍），只能看份额与增速，不能读绝对水平。
+0. **首次部署和回填**。先确认目标库，再按下方命令试算 Silicon Data 历史。
+   指数缺失不允许用其他价格代填。OpenRouter 厂商级周度量用 `--source openrouter`
+   单独回填，日采会续取完整周。周度量只看份额与增速，不能与模型级日榜拼接。
 1. **采集**：`python scripts/collect.py`。逐源独立，单源失败不阻断其它源，
    成败与耗时写进 `gpu_collect_runs`。入库前跑一遍跨日离群检测，命中的行
    标 `quality_flag=suspicious` 并在摘要里列出来（打标不丢弃）。
@@ -176,17 +165,17 @@ stealth 模型在免费放量，它进出榜单就能让总量凭空跳一大截
 
 ```bash
 python scripts/collect.py                              # 采全部启用的源
-python scripts/collect.py --sources ornn,runpod        # 只采指定源
+python scripts/collect.py --sources silicondata,runpod        # 只采指定源
 python scripts/collect.py --sources openrouter         # 只采需求端的 token 量价
 python scripts/collect.py --date 2026-08-25            # 指定观测日
-python scripts/collect.py --history-days 120           # Ornn 回填窗口
+python scripts/collect.py --history-days 30            # Silicon Data 窗口上限
 python scripts/collect.py --dry-run                    # 采但不写库
 ```
 
-输出一份 JSON 摘要：每个源的 status（`ok` / `empty` / `failed`）、行数（价格 / 供给 /
-token 三类分开计）、耗时、未映射的原始标识、降级说明。全部源都失败才返回非 0。
+输出一份 JSON 摘要：每个源的 status（`ok` / `empty` / `partial` / `failed`）、行数（价格 / 供给 /
+token 三类分开计）、耗时、未映射的原始标识、降级说明。没有成功或空响应的源时返回非 0。打开摘要核对部分成功和失败项。
 
-GPU 价格侧的自动源是 Ornn、Vast、Runpod 与 DataCrunch。Vast 按 SKU 分开发问，
+GPU 价格侧的自动源为 Silicon Data、Vast、Runpod 与 DataCrunch。Vast 按 SKU 分开发问，
 规避单次 64 条上限造成的型号间挤占；某个 SKU 查询失败会改变当天指纹，不与完整
 查询直接比较。DataCrunch 只补标准云按需/spot 报价，不把实例目录当成库存。
 
@@ -205,14 +194,19 @@ app_id、token 与请求数，不拆模型也没有价，落进 `token_app_obser
 ### `scripts/backfill.py` —— 历史回填与覆盖体检
 
 ```bash
-python scripts/backfill.py                    # 回填至今 90 天
-python scripts/backfill.py --days 120         # 无 key 时 Ornn 会被钳到滚动 3 个月
-python scripts/backfill.py --report-only      # 不取数，只看库里现在覆盖到哪
+python3 scripts/backfill.py --source silicondata --days 30 --dry-run  # 用运行时令牌试算
+python3 scripts/backfill.py --source silicondata --login --dry-run    # 经用户同意后交互授权
+python3 scripts/backfill.py --source silicondata --days 30            # 有存储权限时只补缺口
+python3 scripts/backfill.py --source openrouter                       # 厂商级周度量
+python3 scripts/backfill.py --report-only --date 2026-12-16 --days 90
 ```
 
-只有 `has_history_api: true` 的源会被回填；其余源会在 `no_history_api` 里列出
-原因，而不是假装回填过。`coverage` 段逐条给出首末日期、点数与缺口天数，
-缺口如实报出，不做插值。
+`--date` 为含当日的 UTC 截止日，默认昨日。Basic 按最近 30 个日历日请求。
+`--login` 仅供 Silicon Data 单次交互授权，令牌只留在进程内，可与正式回填合用。
+试算不保存 Silicon Data 原始响应或价格。订阅允许读取且获准保存后才可正式回填。
+`coverage` 给出库内首末日期、点数与区间缺口。指数按平日统计，节假日也可能无发布。
+历史导入保留同键原价、质量标志和来源。Ornn 的唯一入口为 `--ornn-archive <本地存档>`，
+仅离线重放，须明确给出存档的日期区间，日采和默认回填均不访问 Ornn。
 
 ### `scripts/backfill_datacrunch_archive.py` —— DataCrunch 存档回填
 
@@ -235,7 +229,7 @@ python scripts/metrics.py --date 2026-08-25 --window 90
 python scripts/metrics.py --no-persist-alerts        # 只算不写 gpu_alerts
 ```
 
-`--window` 只作用于成交价序列与 `window_high` / 回撤这类窗口内统计。供给与 token
+`--window` 只作用于价格序列与 `window_high` / 回撤这类窗口内统计。供给与 token
 的序列读到底、出到底，调大调小 `--window` 都不会改变它们画出来的长度。
 
 默认会把当天触发的告警落进 `gpu_alerts`（先清当天旧行再写，避免调完阈值后
@@ -259,11 +253,11 @@ python scripts/render_report_html.py --evidence … --report-date 2026-08-30
 ```
 
 自包含单页，无外部依赖，用 claude 主题的暖色纸面。按 PRD §5 的硬约束渲染：
-三型号同屏、无 GPU selector、无时间范围切换；成交价固定 90 天窗口，
-可用供给与 token 量价出全部历史（见「窗口只管成交价」）。token 那块只有量的
+三型号同屏、无 GPU selector、无时间范围切换；按市场分别展示指数，另列 DataCrunch 单卡按需价与 OCPI 历史存档，
+可用供给与 token 量价出全部历史。token 那块只有量的
 构成图，价格是指标格不是曲线；块内顺序是指标格 → 一年结构史 → 日度总量构成 →
 量的分层 → 调用方。面板依次是判断区、
-成交价趋势、标准报价矩阵、供给趋势、token 需求、数据源状态；**中间四块各占整行**，
+租金指数与挂牌价趋势、标准报价矩阵、供给趋势、token 需求、数据源状态；**中间四块各占整行**，
 每块底部带一行 ≤100 字的异动说明。
 
 **证据全部由脚本从 evidence 渲染，判断全部来自 `--input` 报告 frontmatter 的
@@ -283,9 +277,10 @@ python scripts/daily_update.py --skip-collect
 
 ### 环境变量
 
-只有 `ALPHA_PG_URL` 是必需的（走 `shared/data/db_core.py` 统一契约）。GPU 价格侧
-四个自动源全部匿名可用，一把 key 都不用配就能跑通；`ORNN_API_KEY`（解锁 3 个月以外的历史与
-更多 SKU）/ `VAST_API_KEY` / `RUNPOD_API_KEY` 都是可选项，设了限频更宽松。
+使用 PostgreSQL 时明确设置 `ALPHA_DB_BACKEND=postgresql` 与项目登记的 `ALPHA_PG_URL`，
+避免本机默认配置选到其他库。Silicon Data 日采由运行环境提供有效的 `SILICONDATA_MCP_TOKEN`。
+Codex 登录不会自动为独立 Python 进程传递令牌。缺授权时该源报错，其余源继续运行。
+`VAST_API_KEY` 和 `RUNPOD_API_KEY` 可选。不把任何密钥写入代码、原始存档或报告。
 各源的实测契约、字段陷阱与降级策略见 `references/source_notes.md`。
 
 ### 数据表
@@ -342,7 +337,7 @@ python scripts/daily_update.py --skip-collect
 
 **做法**：`collect.py` → `metrics.py` → 读证据 → 写 `evidence/gpu-<date>.md`。
 
-**冷启动第一天的正确产出长这样**（真实运行结果）：
+**历史示例**（2026-08-25 旧口径，仅用于说明冷启动。现行挂牌价中枢已排除 OCPI。）
 
 > 顶部判断写「暂不定论」，因为供给序列只有 1 天历史，评分三个型号全部
 > `usable=false`，blockers 是「在场供给信号 0 个」。

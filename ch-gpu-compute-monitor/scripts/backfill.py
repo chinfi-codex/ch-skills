@@ -1,22 +1,9 @@
 #!/usr/bin/env python3
-"""历史回填：把每个源接口能给到的历史全部拉进库，并把拿不到的部分说清楚。
+"""按来源补充历史。Ornn 只允许显式指定本地日结存档，绝不联网。
 
-现实是不对称的，这个脚本的一半价值就是把这个不对称显式化：
-
-  * Ornn 有 index-history 接口，无 key 时给滚动 3 个月日度结算（实测 92 个点），
-    正好盖住首页的 90D 窗口 —— 这一路上线当天就是完整曲线。
-  * Vast 的 bundles 只回"此刻"的挂牌，Runpod 的 gpuTypes 也只回当下，
-    两家都没有公开的历史接口（Runpod 还关了 GraphQL introspection）。
-    它们的序列只能从首次采集当天开始往后长，补不回去。
-  * CoreWeave / Nebius 是人工核对，历史等于你核对过几次。
-
-所以「补 90 天」对不同源意味着不同的事。脚本跑完会逐源报告实际覆盖到哪天、
-有多少个点、缺口在哪，而不是给一个笼统的"已回填"。
-
-用法：
-    python scripts/backfill.py                    # 回填至今 90 天
-    python scripts/backfill.py --days 120         # 要更长（无 key 时 Ornn 会被钳到 3 个月）
-    python scripts/backfill.py --report-only      # 不取数，只看当前库里的覆盖情况
+python3 scripts/backfill.py --source silicondata --days 30 --dry-run
+python3 scripts/backfill.py --ornn-archive <path> --date 2026-12-16 --days 90 --dry-run
+python3 scripts/backfill.py --report-only
 """
 
 from __future__ import annotations
@@ -27,7 +14,7 @@ import sys
 import time
 import uuid
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -37,17 +24,14 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import db_adapter  # noqa: E402
+import validate  # noqa: E402
 import collector_openrouter as openrouter  # noqa: E402
 import collector_ornn as ornn  # noqa: E402
+import collector_silicondata  # noqa: E402
 from collector_base import CollectorError, utc_now_iso  # noqa: E402
 from gpu_catalog import load_catalog  # noqa: E402
 
 CONFIG_DIR = SCRIPT_DIR.parent / "config"
-
-# 有历史接口的源在这里注册。没有的源不是"忘了实现"，是接口不存在。
-# openrouter 是个混合体：日度模型级序列补不回去，但厂商级周度的 market-share
-# 有 52 周真历史，落进另一张表（口径不同，见 collector_openrouter.collect_history）。
-HISTORY_COLLECTORS = {"ornn": ornn.collect, "openrouter": openrouter.collect_history}
 
 
 def _d(value: Any) -> str:
@@ -55,26 +39,35 @@ def _d(value: Any) -> str:
 
 
 def coverage(start: str, end: str) -> Dict[str, Any]:
-    """按 (source, gpu_model, price_type) 报告库里实际覆盖了哪些天。"""
+    """按来源、型号、价格类型和市场分开报告，避免两路指数互相掩盖缺口。"""
     rows = db_adapter.read_prices(start, end)
     buckets: Dict[tuple, List[str]] = defaultdict(list)
     for row in rows:
         if row.get("price_usd_gpu_hour") is None:
             continue
-        buckets[(row["source"], row["gpu_model"], row["price_type"])].append(
-            _d(row["obs_date"]))
+        buckets[(row["source"], row["gpu_model"], row["price_type"],
+                 row["market_segment"], row["region"])].append(_d(row["obs_date"]))
 
     out = []
-    for (source, model, ptype), days in sorted(buckets.items()):
+    for (source, model, ptype, segment, region), days in sorted(buckets.items()):
         uniq = sorted(set(days))
         first, last = uniq[0], uniq[-1]
         span = (date.fromisoformat(last) - date.fromisoformat(first)).days + 1
         missing = span - len(uniq)
+        # 只统计首末点间未覆盖的平日，不假定官方在节假日也发布。
+        calendar_gaps = missing
+        if source == "silicondata":
+            days_present = set(uniq)
+            missing = sum(1 for d in (date.fromisoformat(first) + timedelta(days=n)
+                                      for n in range(span))
+                          if d.weekday() < 5 and d.isoformat() not in days_present)
         out.append({
             "source": source, "gpu_model": model, "price_type": ptype,
+            "market_segment": segment, "region": region,
             "first_date": first, "last_date": last,
             "points": len(uniq), "span_days": span,
-            # 缺口是真实存在的采集空洞，不做插值，只如实报出来
+            "calendar_gap_days": calendar_gaps,
+            "gap_basis": "weekdays" if source == "silicondata" else "calendar",
             "gap_days": missing,
             "contiguous": missing == 0,
         })
@@ -103,82 +96,130 @@ def token_history_coverage() -> Dict[str, Any]:
     }
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="把接口能给到的历史全部回填进库")
-    parser.add_argument("--days", type=int, default=90,
-                        help="回填窗口天数，默认 90（对齐首页固定窗口）")
-    parser.add_argument("--date", default=date.today().isoformat(), help="窗口右端")
-    parser.add_argument("--report-only", action="store_true", help="不取数，只报覆盖情况")
-    parser.add_argument("--output", default=None)
-    args = parser.parse_args()
+def import_prices(result, run, start, end, dry_run=False):
+    """同键已有记录原样保留。重跑时只报差异，不修订旧值。"""
+    def key(row):
+        return tuple(str(row[c]) for c in db_adapter.PRICE_KEY)
 
-    end = args.date
-    start = (date.fromisoformat(end) - timedelta(days=args.days)).isoformat()
+    old = {key(r): r for r in db_adapter.read_prices(start, end)
+           if r["source"] == result.source}
+    new, seen, counts = [], set(), defaultdict(int)
+    different = 0
+    for row in result.prices:
+        k = key(row)
+        if k in seen or not start <= row["obs_date"] <= end:
+            raise CollectorError(f"重复或越界的历史观测 {k}")
+        seen.add(k)
+        if k in old:
+            previous = old[k]["price_usd_gpu_hour"]
+            if previous is None or float(previous) != row["price_usd_gpu_hour"]:
+                different += 1
+            continue
+        new.append(row)
+        counts[f"{row['gpu_model']}@{row['market_segment']}"] += 1
+
+    cfg = yaml.safe_load((CONFIG_DIR / "thresholds.yaml").read_text(encoding="utf-8"))
+    validation = cfg.get("validation") or {}
+    since = date.fromisoformat(start) - timedelta(days=validation.get("lookback_days", 30))
+    hits = validate.flag_outliers(new, validation,
+                                  history=validate.trailing_history(since.isoformat(), end))
+    inserted = 0
+    if new and not dry_run:
+        inserted = db_adapter.insert_price_history(new, run)
+    return {"observations": len(seen), "existing": len(seen) - len(new),
+            "existing_price_differences": different, "missing_by_model": dict(counts),
+            "candidates": len(new), "price_rows": inserted, "suspicious": len(hits)}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="按来源补齐历史空缺，使用 UTC 日历日")
+    parser.add_argument("--days", type=int, default=90)
+    parser.add_argument("--date", help="含当日，默认 UTC 昨日")
+    which = parser.add_mutually_exclusive_group()
+    which.add_argument("--source", choices=["silicondata", "openrouter"])
+    which.add_argument("--ornn-archive", type=Path, help="只离线导入指定 OCPI 存档")
+    which.add_argument("--report-only", action="store_true", help="仅检查库内覆盖")
+    parser.add_argument("--dry-run", action="store_true", help="只试算，不写入数据库")
+    parser.add_argument("--login", action="store_true", help="仅 Silicon Data，打开浏览器做一次只读授权")
+    parser.add_argument("--output")
+    args = parser.parse_args()
+    if args.login and args.source != "silicondata":
+        parser.error("--login 只适用于 --source silicondata")
+    if args.days < 1:
+        parser.error("--days 必须为正数")
+    end = args.date or (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
     cfg_all = yaml.safe_load((CONFIG_DIR / "sources.yaml").read_text(encoding="utf-8"))
     defaults = cfg_all.get("defaults") or {}
-    sources = cfg_all.get("sources") or {}
-    catalog = load_catalog()
-
-    summary: Dict[str, Any] = {
-        "window": {"start": start, "end": end, "days": args.days},
-        "started_at": utc_now_iso(),
-        "backfilled": {},
-        "no_history_api": [],
-    }
-
+    sources = cfg_all["sources"]
+    names = [k for k, cfg in sources.items() if cfg.get("enabled")]
+    if args.source:
+        if not sources.get(args.source, {}).get("enabled"):
+            parser.error("指定来源未启用")
+        names = [args.source]
+        if args.source == "silicondata":
+            args.days = min(args.days, int(sources[args.source]["history_days"]), 30)
+    start = (date.fromisoformat(end) - timedelta(days=args.days - 1)).isoformat()
+    if args.ornn_archive:
+        names = ["ornn"]
+    summary = {"window": {"start": start, "end": end, "days": args.days},
+               "started_at": utc_now_iso(), "dry_run": args.dry_run,
+               "backfilled": {}, "no_history_api": []}
     if not args.report_only:
-        db_adapter.init_schema()
+        if not args.dry_run and not args.ornn_archive:
+            db_adapter.init_schema()
         run_id = f"backfill-{end}-{uuid.uuid4().hex[:8]}"
-        for name, cfg in sources.items():
-            if not cfg.get("enabled"):
+        for name in names:
+            cfg = sources.get(name, {})
+            if not args.ornn_archive and not cfg.get("has_history_api"):
+                summary["no_history_api"].append({"source": name, "reason": "无历史接口"})
                 continue
-            if not cfg.get("has_history_api"):
-                summary["no_history_api"].append({
-                    "source": name,
-                    "reason": ("接口只回当下快照，没有公开的历史入口；"
-                               "该源序列只能从首次采集当天开始"),
-                })
-                continue
-            fn = HISTORY_COLLECTORS.get(name)
-            if fn is None:
-                summary["backfilled"][name] = {
-                    "status": "failed",
-                    "error": f"{name} 标了 has_history_api 但没注册历史采集器"}
-                continue
-            started = time.time()
+            started, stamp = time.monotonic(), utc_now_iso()
             try:
-                if name == "openrouter":
-                    # 它不吃 GPU 目录，也不按天回填：一次拿全 52 周厂商级历史
-                    result = fn(cfg, defaults=defaults)
+                if args.ornn_archive:
+                    result = ornn.read_archive(args.ornn_archive, load_catalog(), start, end)
+                elif name == "openrouter":
+                    result = openrouter.collect_history(cfg, defaults=defaults)
+                elif name == "silicondata":
+                    token = None
+                    if args.login:
+                        from silicondata_login import login
+                        token = login()
+                    result = collector_silicondata.collect(
+                        cfg, load_catalog(), end, history_days=args.days, defaults=defaults,
+                        persist=not args.dry_run, token=token)
                 else:
-                    # 多要 5 天，抵消 T-1 结算和边界日的对齐损耗
-                    result = fn(cfg, catalog, end, history_days=args.days + 5,
-                                defaults=defaults)
-                db_adapter.save_prices(result.prices)
-                db_adapter.save_supply(result.supply)
-                db_adapter.save_token_history(result.history)
-                latency = int((time.time() - started) * 1000)
-                db_adapter.save_run({
-                    "run_id": run_id, "source": name, "obs_date": end,
-                    "started_at": utc_now_iso(), "finished_at": utc_now_iso(),
-                    "status": "ok", "attempts": defaults.get("retries", 3),
-                    "latency_ms": latency, "price_rows": len(result.prices),
-                    "supply_rows": len(result.supply),
-                    "unmapped_ids": sorted(set(result.unmapped)) or None,
-                    "error": None, "raw_path": result.raw_path,
-                })
+                    raise CollectorError(f"未注册历史采集器 {name}")
+                run = {"run_id": run_id, "source": name, "obs_date": end,
+                       "started_at": stamp, "finished_at": utc_now_iso(),
+                       "status": "ok", "attempts": 1,
+                       "latency_ms": int((time.monotonic() - started) * 1000),
+                       "supply_rows": 0, "token_rows": 0, "app_rows": 0,
+                       "token_history_rows": len(result.history),
+                       "raw_path": result.raw_path}
+                if name == "silicondata":
+                    run["obs_date"] = max(r["obs_date"] for r in result.prices)
+                    if result.notes:
+                        run.update(status="partial", error=" / ".join(result.notes)[:500])
+                if name == "openrouter":
+                    if not args.dry_run:
+                        db_adapter.save_token_history(result.history)
+                        db_adapter.save_run(dict(run, price_rows=0))
+                    stats = {"token_history_rows": len(result.history)}
+                else:
+                    stats = import_prices(result, run, start, end, args.dry_run)
                 summary["backfilled"][name] = {
-                    "status": "ok", "price_rows": len(result.prices),
-                    "supply_rows": len(result.supply),
-                    "token_history_rows": len(result.history), "latency_ms": latency,
-                    "notes": result.notes,
-                }
-            except (CollectorError, Exception) as exc:  # noqa: BLE001
+                    "status": run["status"], **stats,
+                    "notes": result.notes, "raw_path": result.raw_path}
+            except Exception as exc:
                 summary["backfilled"][name] = {
                     "status": "failed", "error": f"{type(exc).__name__}: {exc}"[:500]}
-
     summary["coverage"] = coverage(start, end)
-    summary["token_history_coverage"] = token_history_coverage()
+    if args.source or args.ornn_archive:
+        summary["coverage"]["series"] = [
+            row for row in summary["coverage"]["series"] if row["source"] in names
+            and (not args.ornn_archive or row["price_type"] == "transaction_index")]
+    if args.report_only or "openrouter" in names:
+        summary["token_history_coverage"] = token_history_coverage()
     summary["finished_at"] = utc_now_iso()
 
     text = json.dumps(summary, ensure_ascii=False, indent=2, default=str)

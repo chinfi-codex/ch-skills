@@ -15,6 +15,10 @@ description: 仅供 a-stock-daily-market-sense 内部按需读取。说明日报
 
 所以现在三件事同时成立：章节按语义键定位而不是按编号，图表画完必须主动签到，上线前用真浏览器验一遍。
 
+## 2.2 指数趋势中的五年图
+
+`chinext-fed-tide` 只在 `index_trend` 中挂载一次，位于三张指数 K 线的网格之后，和 2.1 的情绪图及 PE-TTM 图各自签到。新 evidence 缺数或日期不一致时，改由 `chinext-fed-tide-note` 在同一位置显示原因。没有 `fed_tide` 字段的旧 evidence 保持原表现。缺少章节锚点要报错，禁止把图追加到文末。移动端仅图内横向滚动，优先展示最近交易日。
+
 ## 章节契约
 
 `scripts/render_report_html.py` 顶部的 `DMS_CONTRACT` 是唯一允许依赖标题文字的地方。它把标题解析成稳定语义键：

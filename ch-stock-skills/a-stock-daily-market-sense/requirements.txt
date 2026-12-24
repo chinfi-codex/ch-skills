@@ -1,6 +1,7 @@
 akshare
 baostock
 numpy
+openpyxl
 pandas
 playwright
 psycopg2-binary

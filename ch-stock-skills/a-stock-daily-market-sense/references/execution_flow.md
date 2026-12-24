@@ -31,7 +31,7 @@ description: 仅供 a-stock-daily-market-sense skill 内部按需读取。说明
 
    - **`## 一句话盘面判断`**：环境 + 主线 + 风险三句收口（环境结论用档位语言，不用指令语言）。
    - **1 环境与仓位总闸门**：1.1 宏观记分卡表（读 `macro_risk_framework.md`）、1.2 四机判卡读数（趋势/极值/前瞻/集中度，集中度判读读 `turnover_concentration.md`）、1.3 档位裁决（读 `position_matrix.md`：宏观只减不加、多轴冲突取保守）。
-   - **2 大盘温度与风格**：分三小节（dms/2.2.0 起三小节入契约，平铺第 2 章渲染期直接 fail）。`## 2.1 情绪趋势` 放情绪指标表（首列表头固定叫「指标」，HTML 情绪趋势五图按它挂载）与叙事，小节末尾 `==趋势判断==`（只写 A 股内部状态）；`## 2.2 指数趋势` 放指数表（上证/创业板/科创50，首列表头固定叫「指数」，HTML 的指数 K 线与创业板指 PE-TTM 图按它挂载）与 `==指数趋势判断==`；`## 2.3 风格因子` 放在**章末**——五列「风格因子」表（风格因子 / 当前偏向 / 20日 / 60日 / 延续还是在变，dms/2.4.0 契约硬拦）+ 仅在有分歧时的一条核验提示 + 最多三句的 `==市场风格判断==`，读 `style_factors.md`；HTML 风格小图按这张表挂载。
+   - **2 大盘温度与风格**：分三小节（dms/2.2.0 起三小节入契约，平铺第 2 章渲染期直接 fail）。`## 2.1 情绪趋势` 放情绪指标表（首列表头固定叫「指标」，HTML 情绪五图与创业板指 PE-TTM 第六图按它挂载）与叙事，小节末尾 `==趋势判断==`（只写 A 股内部状态）；`## 2.2 指数趋势` 放指数表（上证/创业板/科创50，首列表头固定叫「指数」，HTML 的三张指数 K 线及其下方的五年潮汐图按它挂载）与 `==指数趋势判断==`；`## 2.3 风格因子` 放在**章末**——五列「风格因子」表（风格因子 / 当前偏向 / 20日 / 60日 / 延续还是在变，dms/2.4.0 契约硬拦）+ 仅在有分歧时的一条核验提示 + 最多三句的 `==市场风格判断==`，读 `style_factors.md`；HTML 风格小图按这张表挂载。
    - **3 产业趋势主线总览**：主线表（星级/位置/拥挤度/领导股/波段状态）+ 最影响星级的证据 + 产业质地；无 ★★★ 时直接省略催化节，不写执行过程的兜底句。
    - **4 主线内关注个股（多维筛选·并集）**：趋势锚/特征组过滤/双轨三维并行取并集（读 `mainline_stock_screening.md` 与 `dual_track.md`），4.1 并集清单表（本章第一张表，列名固定用「个股」，渲染器按它挂 K 线）+ 4.2 趋势锚 + 4.3 特征组过滤 + 4.4 大盘估值锚定（读 `valuation_anchor.json`）+ 4.5 中小盘流动性挖掘（读 `liquidity_scan.json`，含主线外潜在新线索）+ 4.6 M3/M4 交叉见顶检查。两个双轨取数在锁星之后跑，命令见 `dual_track.md`。
    - **5 亏钱效应（爆量下跌）**：风险归纳与个股明细；M3/M4 交叉结论只在第 4/5 章中完整展开一次。
@@ -44,6 +44,10 @@ description: 仅供 a-stock-daily-market-sense skill 内部按需读取。说明
 7. **按需生成 HTML**：当用户要求 HTML、网页、可视化报告或截图风格输出时，先完成并核对 `reports/report_YYYYMMDD.md`，再运行 `scripts/render_report_html.py` 生成同日期 HTML。第 6 步没做完就渲染会直接失败——泳道图的数据来自台账，缺当日记录只会画出一条空列而不是报错，所以这道校验放在渲染期硬判（历史回补用 `--no-lifecycle` 显式跳过）。HTML 是展示层产物，不新增研报判断、不删减 Markdown 正文。
 
 8. **清理临时产物**：最终报告生成并核对后，运行 `python3 scripts/run_daily_panel.py --cleanup --asof YYYYMMDD` 删除 `reports/module_context_YYYYMMDD/`、`evidence_YYYYMMDD_utf8.json`、`kline_YYYYMMDD.json`、`style_factors_YYYYMMDD.json`、`assembled_checks.json` 及 `lifecycle_YYYYMMDD.json` 等临时文件，只保留 `reports/report_YYYYMMDD.md`、按需生成的 `reports/report_YYYYMMDD.html`，以及长期维护的 `references/market_data.csv` / `references/market_data.json`。
+
+### 五年潮汐图
+
+`daily.build-evidence` 随指数趋势生成 `market_trend.indices.chinext.fed_tide`，只在完整 evidence 保留。HTML 在 2.2 展示，Markdown 不新增章节、数字或交易判断。检查图表日期与报告日、创业板指 K 线一致。如有缺口，保留缺失说明，正常完成其余章节。增量缓存随下次复盘复用，详见 [数据口径和排查方法](methodology/chinext_fed_tide.md)。
 
 ## Subagent 编排契约
 

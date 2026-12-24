@@ -269,6 +269,64 @@ def extract_index_kline_payload(evidence: dict, source_path: Optional[Path]) -> 
     return payload
 
 
+def extract_fed_tide(evidence: dict, report_day: Optional[str]) -> Optional[dict]:
+    """Old evidence is unchanged. A new but incomplete block shows an explicit note."""
+    indices = ((evidence or {}).get("market_trend") or {}).get("indices") or {}
+    chip = indices.get("chinext") or {}
+    if "fed_tide" not in chip:
+        return None
+    block = chip.get("fed_tide") or {}
+    bad = {"available": False, "reason": "数据不完整或日期与报告不一致"}
+    if not isinstance(block, dict):
+        return bad
+    if not block.get("available"):
+        return {"available": False, "reason": str(block.get("reason") or bad["reason"])}
+    rows = block.get("daily_series")
+    if not isinstance(rows, list) or len(rows) < 2:
+        return bad
+    day = block.get("as_of")
+    dates = (report_day, chip.get("trade_date"), (evidence.get("metadata") or {}).get("trade_date"))
+    if not day or any(d and d != day for d in dates):
+        return bad
+    prev = ""
+    for row in rows:
+        if (not isinstance(row, dict) or not isinstance(row.get("trade_date"), str)
+                or not re.fullmatch(r"[0-9]{8}", row["trade_date"]) or row["trade_date"] <= prev
+                or not isinstance(row.get("phase"), str)
+                or not all(_finite_number(row.get(k)) for k in ("close", "upper", "center", "deviation_pct"))):
+            return bad
+        prev = row["trade_date"]
+    if prev != day or rows[-1] != block.get("latest"):
+        return bad
+    periods, events = block.get("tide_periods"), block.get("rate_events")
+    if not isinstance(periods, list) or not periods or not isinstance(events, list):
+        return bad
+    valid = {r["trade_date"] for r in rows}
+    if any(not isinstance(e, dict) or e.get("trade_date") not in valid
+           or not _finite_number(e.get("upper")) or not _finite_number(e.get("delta_bp")) for e in events):
+        return bad
+    if any(not isinstance(p, dict) or p.get("start") not in valid or p.get("end") not in valid
+           or not isinstance(p.get("phase"), str) or not isinstance(p.get("count"), int) for p in periods):
+        return bad
+    bars = chip.get("kline_records") or []
+    if bars and _finite_number(bars[-1].get("close")) and not math.isclose(
+            rows[-1]["close"], bars[-1]["close"], abs_tol=0.0001):
+        return bad
+    return block
+
+
+def register_fed_tide(builder, evidence, report_day):
+    payload = extract_fed_tide(evidence, report_day)
+    if payload is None:
+        return
+    name = "chinext-fed-tide" if payload["available"] else "chinext-fed-tide-note"
+    builder.add_chart_hook(
+        ChartHook(name=name, payload=payload, js=(SCRIPT_ROOT / "chinext_fed_tide.js").read_text(encoding="utf-8")),
+        expects=[HookExpectation(name=name, target_sec="index_trend", expect_count=1,
+                                 note="三张指数 K 线后的五年潮汐图或数据缺失说明")],
+    )
+
+
 def extract_chinext_pe_payload(evidence: dict) -> Optional[Dict[str, Any]]:
     """创业板指 PE-TTM 图卡载荷；数据缺席或日期对不上创业板 K 线时返回 None。
 
@@ -630,6 +688,26 @@ MARKET_SENSE_PILL_RULES = [
 
 HERO_KEYWORDS = "上证|创业板|科创50|国证2000|中证红利|半导体设备与材料|电力能源"
 MARKET_SENSE_EXTRA_CSS = """
+.fed-tide { margin: 14px 0; break-inside: avoid; font-variant-numeric: tabular-nums; }
+.fed-tide .tide-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; }
+.fed-tide .chart-title { font-size:17px; margin:0; }
+.fed-tide .legend { border:none; padding:0; margin:0; }
+.fed-tide .tide-stats { display:grid; grid-template-columns:repeat(5,1fr); margin:14px 0; gap:10px; }
+.fed-tide .tide-stats div { padding-left:14px; border-left:1px solid var(--line-1); }
+.fed-tide .tide-stats div:first-child { padding-left:0; border:none; }
+.fed-tide .tide-stats span,.fed-tide .tide-note { font-size:12px; line-height:1.65; color:var(--muted); }
+.fed-tide .tide-stats b { display:block; font-size:19px; line-height:1.35; font-weight:600; }
+.fed-tide .tide-note { margin-top:6px; }
+.fed-tide .tide-scroll { overflow-x:auto; }
+.fed-tide .tide-scroll:focus-visible { outline:2px solid var(--blue); }
+.fed-tide .tide-scroll svg { display:block; width:100%; height:auto; min-width:820px; overflow:hidden; }
+@media(max-width:700px) {
+ .fed-tide .tide-stats { grid-template-columns:repeat(3,minmax(0,1fr)); }
+ .fed-tide .tide-stats div { border:none; padding-left:0; }
+ .fed-tide .tide-stats b { font-size:16px; }
+}
+@media print { .fed-tide .tide-scroll svg { min-width:0; } }
+
 .trend-state-card { border: 1px solid var(--line-2); border-radius: 12px; padding: 14px 18px; margin: 14px 0 22px; background: rgba(127,127,127,.05); }
 .trend-state-card .tsc-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
 .trend-state-card .tsc-state { font-weight: 700; font-size: 14px; padding: 2px 12px; border-radius: 999px; }
@@ -2984,6 +3062,7 @@ def build_job(args) -> RenderJob:
         # behind a bundle-level "it ran". 期望集合按契约版本(is_swing)重映射。
         expects=kline_expects,
     )
+    register_fed_tide(builder, evidence, report_trade_date(input_path))
     builder.add_chart_hook(
         ChartHook(name="market-trends", payload={"records": market_data["records"]}, js=MARKET_TRENDS_JS),
         # The count is declared here and produced there: the JS builds its own

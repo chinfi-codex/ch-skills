@@ -617,7 +617,7 @@ def _validate_temp_macro_tables(
         detail["index_table"] = bool(_INDEX_TABLE_RE.search(sections["index_trend"].body.replace("**", "").replace("__", "")))
         if not detail["index_table"]:
             problems.append(
-                "[index_trend] 指数表（首列表头「指数」）缺失——指数 K 线与创业板 PE 图按它挂载"
+                "[index_trend] 指数表（首列表头「指数」）缺失——指数 K 线与五年潮汐图按它挂载"
             )
     return detail
 
@@ -760,7 +760,8 @@ def _evidence_number_forms(payload: Any) -> set[float]:
                     values.add(value)
         elif isinstance(item, Mapping):
             for key, child in item.items():
-                if key not in ("trade_date", "ts_code", "date"):
+                # The five-year display series cannot authorize unrelated prose numbers.
+                if key not in ("trade_date", "ts_code", "date", "fed_tide"):
                     collect(child)
         elif isinstance(item, (list, tuple)):
             for child in item:

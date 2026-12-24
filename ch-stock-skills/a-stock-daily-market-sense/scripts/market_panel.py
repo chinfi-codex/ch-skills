@@ -3615,6 +3615,16 @@ def build_market_trend(
     )
     indices["chinext"]["pe_ttm"] = pe_block
 
+    # 自有五年窗口，仅完整 evidence / HTML 可见，不扩展交易卡或模块上下文。
+    try:
+        import chinext_fed_tide
+        tide = chinext_fed_tide.build(
+            pro, target_date, fetch_index_daily, fetch_trade_cal, cache_enabled, refresh_cache,
+        )
+    except ImportError as exc:
+        tide = {"available": False, "as_of": target_date, "reason": f"潮汐图依赖不可用（{exc.name}）"}
+    indices["chinext"]["fed_tide"] = tide
+
     market_style = fetch_market_style_from_baostock(
         target_date=target_date,
         start_date=start_date,

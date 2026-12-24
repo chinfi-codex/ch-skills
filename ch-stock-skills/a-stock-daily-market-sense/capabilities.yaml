@@ -8,7 +8,7 @@ capabilities:
     terminal: false
     judgment: forbidden
     required_env: [TUSHARE_TOKEN]
-    effects: [net:tushare, db:alpha_data, "fs:reports/evidence_*.json", "fs:reports/style_factors_*.json"]
+    effects: [net:tushare, net:cnindex, net:federalreserve, "fs:.cache/fed_tide/*.json", db:alpha_data, "fs:reports/evidence_*.json", "fs:reports/style_factors_*.json"]
     receipt_outputs:
       - reports/evidence_*.json
       - reports/report_context_*.json

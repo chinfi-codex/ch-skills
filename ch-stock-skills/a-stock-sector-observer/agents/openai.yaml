@@ -1,0 +1,4 @@
+interface:
+  display_name: "同花顺板块观察"
+  short_description: "以市场和行业双基准观察板块量价、分支强弱、成交容量与历次留存表现，生成交互收盘页"
+  default_prompt: "用 $a-stock-sector-observer 复盘指定同花顺概念板块最近收盘，生成只有研究结果的交易看板。"
